@@ -1,8 +1,8 @@
 export const name = "mohiwalla"
 export const officialName = "Kamaljot Singh"
-export const description = "Just everyday normal mf who earns bread & butter by making awesome websites and loves playing chess ♟️"
-
-export const website = "mohiwalla.com"
 export const email = "kamal@mohiwalla.com"
+export const github = "https://github.com/mohiwalla"
+export const linkedin = "https://www.linkedin.com/in/mohiwalla/"
+export const decillion = "https://decillion.dev"
 
 export const API_ENDPOINT = "http://localhost:3000"

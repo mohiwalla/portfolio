@@ -1,54 +1,35 @@
-# React + TypeScript + Vite
+# mohiwalla.com
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Kamaljot Singh’s portfolio, built with React, TypeScript, Vite and chess.js.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default tseslint.config({
-  extends: [
-    // Remove ...tseslint.configs.recommended and replace with this
-    ...tseslint.configs.recommendedTypeChecked,
-    // Alternatively, use this for stricter rules
-    ...tseslint.configs.strictTypeChecked,
-    // Optionally, add this for stylistic rules
-    ...tseslint.configs.stylisticTypeChecked,
-  ],
-  languageOptions: {
-    // other options...
-    parserOptions: {
-      project: ['./tsconfig.node.json', './tsconfig.app.json'],
-      tsconfigRootDir: import.meta.dirname,
-    },
-  },
-})
+```sh
+bun install
+bun run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Check the site
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default tseslint.config({
-  plugins: {
-    // Add the react-x and react-dom plugins
-    'react-x': reactX,
-    'react-dom': reactDom,
-  },
-  rules: {
-    // other rules...
-    // Enable its recommended typescript rules
-    ...reactX.configs['recommended-typescript'].rules,
-    ...reactDom.configs.recommended.rules,
-  },
-})
+```sh
+bun run lint
+bunx playwright install --with-deps chromium webkit
+bun run test
 ```
+
+Playwright builds the production site and starts a temporary preview on port
+4193. It checks navigation, the theme, product links, a chess puzzle, the
+missing-page route and responsive widths.
+
+For a standalone production preview, run `bun run build` and `bun run preview`.
+The static output goes to `dist/`.
+
+## Editing
+
+- Edit the introduction, project list and biography in `src/app/home.tsx`.
+  Profile and contact URLs live in `src/lib/config.ts`.
+- The illustrated scenes, social card, project artwork and GitHub portrait
+  live in `public/art/`. The Dino 3D image is a still of the game. The cloud
+  illustration and product icons come from the respective project sites.
+- DM Sans is self-hosted under the SIL Open Font License. See
+  `public/fonts/DM-Sans-OFL.txt` and `public/marks/NOTICE.txt` for credits.

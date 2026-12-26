@@ -1,42 +1,42 @@
-import { email } from "@/lib/config"
-import { MoveUpRight } from "lucide-react"
-import { Link } from "react-router-dom"
+import { useEffect, useState } from "react"
+import { ArrowUp, ArrowUpRight, Check, Copy } from "lucide-react"
+import { email, officialName } from "@/lib/config"
+import SocialLinks from "./social-links"
 
 export default function Footer() {
+	const [status, setStatus] = useState("")
+	useEffect(() => {
+		if (!status) return
+		const timer = window.setTimeout(() => setStatus(""), 3200)
+		return () => window.clearTimeout(timer)
+	}, [status])
+
+	async function copyEmail() {
+		try {
+			await navigator.clipboard.writeText(email)
+			setStatus("Copied")
+		} catch {
+			setStatus("Select the address to copy it manually.")
+		}
+	}
+
 	return (
-		<footer className="container mx-auto p-8 mt-8">
-			<div className="flex items-center sm:justify-end">
-				<ul className="flex flex-wrap items-center text-sm font-medium text-muted-foreground gap-4 md:gap-6">
-					<li>
-						<Link
-							target="_blank"
-							className="flex gap-2 items-center hover:underline underline-offset-4 hover:text-primary"
-							to="https://github.com/mohiwalla/"
-						>
-							GitHub
-							<MoveUpRight className="size-4" />
-						</Link>
-					</li>
-
-					<li>
-						<Link
-							target="_blank"
-							className="flex gap-2 items-center hover:underline underline-offset-4 hover:text-primary"
-							to="https://linkedin.com/in/mohiwalla"
-						>
-							LinkedIn
-							<MoveUpRight className="size-4" />
-						</Link>
-					</li>
-
-					<li>
-						<Link target="_blank"
-						className="flex gap-2 items-center hover:underline underline-offset-4 hover:text-primary" to={`mailto:${email}`}>
-							Email
-							<MoveUpRight className="size-4" />
-						</Link>
-					</li>
-				</ul>
+		<footer id="contact">
+			<div className="frame">
+				<h2>Let’s talk.</h2>
+				<p>Tell me what you’re building or challenge me to a game of chess.</p>
+				<div className="email">
+					<a href={`mailto:${email}`}>{email} <ArrowUpRight /></a>
+					<button onClick={copyEmail} className="icon-button" aria-label="Copy email address">
+						{status === "Copied" ? <Check /> : <Copy />}
+					</button>
+					<span role="status">{status}</span>
+				</div>
+				<div className="colophon">
+					<span>© {new Date().getFullYear()} {officialName}</span>
+					<SocialLinks />
+					<a href="#top" className="text-link">Back to top <ArrowUp size={18} /></a>
+				</div>
 			</div>
 		</footer>
 	)

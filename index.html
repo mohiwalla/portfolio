@@ -1,58 +1,41 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 	<head>
 		<meta charset="UTF-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-		<title>mohiwalla</title>
-		<meta
-			name="description"
-			content="Just everyday normal mf who earns bread & butter by making awesome websites and loves playing chess"
-		/>
-		<meta
-			name="keywords"
-			content="mohiwalla, full stack developer, MERN, NextJS, PHP, JavaScript, TypeScript, web developer"
-		/>
-		<meta name="author" content="mohiwalla" />
-		<link rel="icon" href="/images/logo.png" />
-        <link rel="canonical" href="https://www.mohiwalla.com/" />
-
-        <!-- Open Graph -->
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Kamaljot Singh — mohiwalla</title>
+		<meta name="description" content="I’m Kamal, founder of Decillion. I build AI agents, desktop apps, and the occasional game. Try my work or play a little chess." />
+		<meta name="author" content="Kamaljot Singh" />
+		<meta name="theme-color" content="#86c6fa" />
+		<link rel="icon" type="image/png" href="/images/logo.png" />
+		<link rel="canonical" href="https://www.mohiwalla.com/" />
+		<link rel="preload" as="font" href="/fonts/dm-sans.woff2" type="font/woff2" crossorigin />
 		<meta property="og:type" content="website" />
-		<meta property="og:url" content="https://mohiwalla.com/" />
-		<meta property="og:title" content="mohiwalla" />
-		<meta
-			property="og:description"
-			content="Just everyday normal mf who earns bread & butter by making awesome websites and loves playing chess"
-		/>
-		<meta
-			property="og:image"
-			content="https://mohiwalla.com/images/logo.png"
-		/>
-
-		<!-- Twitter -->
+		<meta property="og:url" content="https://www.mohiwalla.com/" />
+		<meta property="og:title" content="Kamaljot Singh — mohiwalla" />
+		<meta property="og:description" content="Founder of Decillion. I build AI agents, desktop apps, and the occasional game." />
+		<meta property="og:image" content="https://www.mohiwalla.com/art/social.png" />
+		<meta property="og:image:alt" content="Kamal with a laptop and a black cat in a pixel art landscape." />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
 		<meta name="twitter:card" content="summary_large_image" />
-		<meta name="twitter:url" content="https://mohiwalla.com/" />
-		<meta name="twitter:title" content="mohiwalla" />
-		<meta
-			name="twitter:description"
-			content="Just everyday normal mf who earns bread & butter by making awesome websites and loves playing chess"
-		/>
-		<meta
-			name="twitter:image"
-			content="https://mohiwalla.com/images/logo.png"
-		/>
-
-		<!-- Fonts -->
-		<link rel="preconnect" href="https://fonts.googleapis.com" />
-		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-		<link
-			href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
-			rel="stylesheet"
-		/>
+		<script>
+			try {
+				if (localStorage.getItem("mohiwalla-night") === "true") {
+					document.documentElement.classList.add("night")
+					document.querySelector('meta[name="theme-color"]').content = "#17244e"
+				}
+			} catch { /* Use daylight when storage is unavailable. */ }
+		</script>
 	</head>
-
-	<body class="dark">
+	<body>
 		<div id="root"></div>
+		<noscript>
+			<h1>Kamaljot Singh</h1>
+			<p>I’m the founder of <a href="https://decillion.dev">Decillion</a>. I build AI agents, desktop apps, and the occasional game.</p>
+			<p>Try <a href="https://yap.mohiwalla.com">Yap</a>, <a href="https://laddu.wtf">Laddu</a> or <a href="https://dino.mohiwalla.com">Dino 3D</a>.</p>
+			<a href="mailto:kamal@mohiwalla.com">kamal@mohiwalla.com</a>
+		</noscript>
 		<script type="module" src="/src/app/layout.tsx"></script>
 	</body>
 </html>

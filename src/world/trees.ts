@@ -270,7 +270,7 @@ function clear(x: number, z: number) {
 	if (dx * dx + dz * dz < 196) return false
 	dx = x - works.x; dz = z - works.z
 	if (dx * dx + dz * dz < 676 || (Math.abs(dx) < 19 && z > works.z && z < works.z + 74)) return false
-	if (Math.abs(x - ridge.x + 14) < 30 && Math.abs(z - ridge.z) < 72) return false
+	if (x > ridge.x - 44 && Math.abs(z - ridge.z) < 72 || x > ridge.x && Math.abs(z - ridge.z) < 150) return false
 	dx = x - camp.x; dz = z - camp.z
 	if (dx * dx + dz * dz < 225) return false
 	return true
@@ -290,7 +290,8 @@ function place(mesh: THREE.InstancedMesh, spots: Spot[]) {
 	return mesh
 }
 
-export function pines(count: number) {
+/** One pine: five tiers of ragged skirts. */
+function pineShape() {
 	const position: number[] = [], normal: number[] = [], tint: number[] = []
 	const tiers = 5, sides = 8
 	const next = random(8)
@@ -314,20 +315,41 @@ export function pines(count: number) {
 	geometry.setAttribute("position", new THREE.Float32BufferAttribute(position, 3))
 	geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3))
 	geometry.setAttribute("tint", new THREE.Float32BufferAttribute(tint, 3))
-	const material = ink({
-		cast: false,
-		side: THREE.DoubleSide,
-		uniforms: { uTones: { value: vec(LEAVES.pine) } },
-		head: "uniform vec3 uTones[5]; varying vec3 vRoot;",
-		vert: `w.xz += wind(origin) * .05 * p.y; w.xyz = mix(origin, w.xyz, uGrow); vRoot = origin;`,
-		frag: /* glsl */ `
-		n = normalize(vN);
-		float own = hash(vRoot.xz) - .5;
-		float l = level(vW, n, .2) + own * .2 + (vC.y - .55) * .26 + vC.x * .1;
-		float q = steps(l, 5.);
-		col = grade(pick(uTones, q), q, lamps(vW, n));
-		line = 0.;`,
+	return geometry
+}
+
+const pineInk = (tones: string[], place = "") => ink({
+	cast: false,
+	side: THREE.DoubleSide,
+	uniforms: { uTones: { value: vec(tones) } },
+	head: "uniform vec3 uTones[5]; varying vec3 vRoot;",
+	vert: `vRoot = origin; ${place} w.xz += wind(origin) * .05 * p.y; w.xyz = mix(origin, w.xyz, uGrow);`,
+	frag: /* glsl */ `
+	n = normalize(vN);
+	float own = hash(vRoot.xz) - .5;
+	float l = level(vW, n, .2) + own * .2 + (vC.y - .55) * .26 + vC.x * .1;
+	float q = steps(l, 5.);
+	col = grade(pick(uTones, q), q, lamps(vW, n));
+	line = 0.;`,
+})
+
+/** Pines behind the ridge. They stream past the dinosaur and wrap around out of sight. */
+export function runners(count: number) {
+	const next = random(52), span = 260, { x, z } = PLACES.ridge
+	const spots: Spot[] = Array.from({ length: count }, (_, i) => {
+		const back = i % 3 ? 26 + next() * 26 : 9 + next() * 13
+		return { x: x + back, y: 0, z: (i + next() * .8) / count * span, s: (i % 3 ? 2.5 : 1.7) + next() * 1.5, r: next() * 6.28 }
 	})
+	const mesh = place(new THREE.InstancedMesh(pineShape(), pineInk(LEAVES.pine, /* glsl */ `
+		origin.z = mod(origin.z - uRun, ${span.toFixed(1)}) + ${(z - span / 2).toFixed(1)};
+		origin.y = ground(origin.xz).r - .3;
+		w.xyz = origin + mat3(m) * p * smoothstep(${(span / 2).toFixed(1)}, ${(span / 2 - 20).toFixed(1)}, abs(origin.z - ${z.toFixed(1)}));`), count), spots)
+	mesh.frustumCulled = false
+	return mesh
+}
+
+export function pines(count: number) {
+	const geometry = pineShape(), material = pineInk(LEAVES.pine)
 	const spots = scatter(count, 91, (x, z, h) => {
 		if (!clear(x, z)) return 0
 		const wood = fbm(x * .024 + 50, z * .024, 3)

@@ -33,7 +33,8 @@ The tests build the site and use a preview server on port 4193. They cover every
 | `src/world/ink.ts` | The one material every surface uses |
 | `src/world/post.ts` | Outlines, fog, light shafts, mist and the pixel grid |
 | `src/world/sky.ts` | Colors for the whole day, keyed by hour |
-| `src/world/land.ts`, `trees.ts`, `places.ts`, `friends.ts`, `ridge.ts`, `stars.ts`, `room.ts` | The valley and what is in it |
+| `src/world/land.ts`, `trees.ts`, `places.ts`, `friends.ts`, `stars.ts`, `room.ts` | The valley and what is in it |
+| `src/world/ridge.ts`, `lane.ts` | The dinosaur game, and the country that rolls past it |
 | `src/world/audio.ts` | Synthesized sound. Off until the visitor turns it on |
 
 There are no model or texture files. The desk loads one image, the photo in `public/art/kamal-on-bike.webp`. `day.webp` and `night.webp` are backgrounds for browsers without WebGL.

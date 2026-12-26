@@ -243,6 +243,22 @@ small { display: block; font-size: 14px; line-height: 1.4; }
 .quest p { min-height: 6.1em; }
 .stepper { display: flex; gap: 6px; }
 
+/* While a run is on, touches belong to the game. */
+html[data-playing] body, html[data-playing] body * { touch-action: none; }
+/* The dinosaur jumps through this space, so only the title and the keys stay. */
+#dino .copy > :is(.lead, .wide-only, .row) { transition: opacity .25s, visibility .25s; }
+@media (min-aspect-ratio: 82/100) {
+	[data-playing] #dino .copy > :is(.lead, .wide-only, .row) { opacity: 0; visibility: hidden; }
+	#dino .copy > small { transition: translate .35s cubic-bezier(.3, 0, .1, 1); }
+	[data-playing] #dino .copy > small { order: 1; font-weight: 640; }
+	[data-playing] #dino .copy > :is(.lead, .wide-only, .row) { order: 2; }
+}
+.touch-only { display: none; }
+@media (hover: none) and (pointer: coarse) {
+	.touch-only { display: inline; }
+	.keys-only { display: none; }
+}
+
 /* The computer. The form is laid over the glass every frame. */
 .terminal {
 	position: absolute;

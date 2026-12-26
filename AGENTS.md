@@ -27,7 +27,14 @@
 - Check `SHOTS` in both framings after moving anything in `PLACES`. Upright
   screens use `tall`, and trees are kept out of the shots by `clear()` in
   `src/world/trees.ts`.
-- Keep `World.warm()`. It draws everything once behind the intro. Without it the
-  first visit to a chapter froze for up to 380 ms on an M4 while shaders compiled.
+- Keep `World.warm()`. It compiles and draws everything once behind the splash.
+  Without it the first visit to a chapter froze for up to 380 ms on an M4 while
+  shaders compiled.
+- The splash lives inline in `index.html` and may only animate transform and
+  opacity. The main thread is busy building the valley at that point, so any
+  other animation freezes. Kamal rejected a blurry still picture as a loading
+  state, so don't show stand-ins for the scene.
+- `src/lib/splash.ts` lands the face and cat on `.wordmark img` and `.walker`.
+  Rename or restyle those and check the landing.
 - `world.calm` (reduced motion) must keep cutting between chapters, and the page
   must stay readable with no WebGL at all. The tests cover both.

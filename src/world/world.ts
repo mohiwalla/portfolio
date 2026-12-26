@@ -10,7 +10,7 @@ import { GLASS, room } from "./room"
 import { clouds, dome, setHour, sky } from "./sky"
 import { constellations } from "./stars"
 import { bushes, groves, LEAVES, oak, pines } from "./trees"
-import { damp, lerp, smooth } from "./util"
+import { clamp, damp, lerp, smooth } from "./util"
 
 /** Layer 1 is left out of the lake's reflection: grass, flowers and the lake itself. */
 const DRY = 1
@@ -47,7 +47,7 @@ export class World {
 	pan = { goal: 0, at: 0 }
 	pixel = 3
 	time = 0
-	born = 0
+	born = 9
 	night = 0
 	hour = 8.6
 	pull = 0
@@ -90,6 +90,7 @@ export class World {
 	private crtFrame = 0
 	private crtDirty = true
 	private warming = false
+	private gone = false
 
 	// Pre-collected render pass lists (zero scene traversal per frame).
 	private casters: { mesh: THREE.Mesh; base: THREE.Material; caster: THREE.ShaderMaterial }[] = []
@@ -155,26 +156,44 @@ export class World {
 	}
 
 	/**
-	 * Draws every object through every pass once, behind the intro. Without this,
-	 * the GPU driver compiles shaders mid-flight and the first visit to each place hitches.
+	 * Compiles every shader, then draws every object through every pass once, behind
+	 * the splash. Without this the first visit to each place hitches. Compiling happens
+	 * off the main thread and the draws are spread over frames, so the splash keeps moving.
 	 */
-	warm() {
+	async warm() {
+		const { renderer, casters, camera, room } = this
+		const breathe = () => new Promise<void>(done => setTimeout(done, 24))
+		camera.layers.enable(DRY)
+		const jobs = [renderer.compileAsync(this.scene, camera), renderer.compileAsync(room.scene, room.camera), renderer.compileAsync(this.passes.scene, camera)]
+		for (const c of casters) c.mesh.material = c.caster
+		jobs.push(renderer.compileAsync(this.scene, this.sun))
+		for (const c of casters) c.mesh.material = c.base
+		await Promise.all(jobs)
+		if (this.gone) return
+
 		const culled: THREE.Object3D[] = []
 		for (const scene of [this.scene, this.room.scene]) scene.traverse(o => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o) } })
 		const { goal } = this
-		this.warming = true
 		for (const stop of [6, 7]) {
+			await breathe()
+			if (this.gone) return
+			this.warming = true
 			this.goal = this.at = stop
 			this.update(1 / 60)
 			this.stars.root.visible = true
 			this.render()
+			this.warming = false
 		}
-		this.warming = false
+		await breathe()
 		culled.forEach(o => { o.frustumCulled = true })
 		this.goal = this.at = goal
-		this.time = this.born = 0
+		this.time = 0
+		this.born = 9
 		this.crtDirty = true
 	}
+
+	/** Plays the growing-in. Call when the splash starts to open. */
+	arrive() { this.born = 0 }
 
 	private build(small: boolean) {
 		const { scene, kamal, cat, hits } = this
@@ -364,10 +383,11 @@ export class World {
 		this.night = shared.uNight.value
 		sky.uSunSize.value = shot.sun
 
-		// Immediate crisp reveal so the handoff from the instant opening poster is seamless.
+		// As the splash opens, trees and grass spring up and settle.
 		lens.uBlock.value = 1
 		lens.uFade.value = 0
-		shared.uGrow.value = 1
+		const g = this.calm ? 1 : clamp((this.born - .08) / 1.15)
+		shared.uGrow.value = g >= 1 ? 1 : Math.max(.001, 1 - Math.cos(g * Math.PI * 2.2) * (1 - g) ** 2.4)
 
 		ease.x = damp(ease.x, this.pointer.x * still, 3.4, dt)
 		ease.y = damp(ease.y, this.pointer.y * still, 3.4, dt)
@@ -592,6 +612,7 @@ export class World {
 	}
 
 	dispose() {
+		this.gone = true
 		this.valley.dispose()
 		this.desk.dispose()
 		for (const target of [this.wire, this.reflection, this.shadow, this.glowA, this.glowB]) target.dispose()

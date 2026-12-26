@@ -10,6 +10,7 @@ const chapters = [
 async function arrive(page: Page, hash = "") {
 	await page.goto("/" + (hash && "#" + hash))
 	await expect(page.locator("html")).toHaveAttribute("data-valley", "ready", { timeout: 20_000 })
+	await expect(page.locator("#splash")).toHaveCount(0)
 	if (hash) await expect(page.locator(`#${hash} [data-chapter]`).first()).toHaveAttribute("data-on", "")
 }
 
@@ -122,6 +123,12 @@ test("the page reads top to bottom when WebGL is missing", async ({ page }) => {
 	await expect(page.getByRole("button", { name: "Approve and send" })).toBeVisible({ timeout: 8000 })
 })
 
+test("a script that fails to load never leaves the splash up", async ({ page }) => {
+	await page.route("**/assets/index-*.js", route => route.abort())
+	await page.goto("/")
+	await expect(page.locator("#splash")).toHaveCount(0, { timeout: 4000 })
+})
+
 test("words stay inside the window from small phones to wide monitors", async ({ page, isMobile }) => {
 	await arrive(page, "yap")
 	const sizes = isMobile ? [[320, 568], [360, 640], [390, 664], [430, 800], [768, 1024]] : [[1024, 700], [1280, 720], [1440, 900], [1920, 1080], [2560, 1300]]
@@ -148,6 +155,20 @@ test("an unknown address offers a way home", async ({ page }) => {
 test.describe("with motion", () => {
 	test.use({ reducedMotion: "no-preference" })
 	test.skip(({ isMobile }) => isMobile, "Uses a mouse and wheel")
+
+	test("the splash turns into the logo and the cat on the trail", async ({ page }) => {
+		await page.goto("/", { waitUntil: "commit" })
+		await expect(page.locator("#splash .face")).toBeVisible()
+		// Nothing half-loaded shows through while it is up.
+		expect(await page.evaluate(() => {
+			const top = document.elementFromPoint(innerWidth / 2, 40)
+			return Boolean(top?.closest("#splash"))
+		})).toBe(true)
+		await page.waitForFunction(() => !document.getElementById("splash"), null, { timeout: 15_000 })
+		await expect(page.locator("html")).toHaveAttribute("data-valley", "ready")
+		await expect(page.locator(".wordmark img")).toBeVisible()
+		await expect(page.locator(".walker")).toBeVisible()
+	})
 
 	test("scrolling always settles on a place, in both directions", async ({ page }) => {
 		await arrive(page)

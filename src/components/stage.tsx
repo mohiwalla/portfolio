@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react"
 import type { Daylight } from "@/hooks/use-daylight"
 import { CHAPTERS, current, publish, setTraveller, sound } from "@/world/link"
 import { bus } from "@/lib/bus"
+import { openSplash } from "@/lib/splash"
 
 const LAST = CHAPTERS.length - 1
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
@@ -106,7 +107,7 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 			if (panel && Math.abs(Number(panel.dataset.chapter) - progress()) > .4) go(Number(panel.dataset.chapter))
 		})
 
-		void loadWorld().then(({ World }) => {
+		void loadWorld().then(async ({ World }) => {
 			if (gone) return
 			const small = Math.min(innerWidth, innerHeight) < 560
 			const world = new World(surface, small)
@@ -121,7 +122,8 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 				measure()
 			}
 			// Warm shaders while render targets are tiny 4x4, then resize to viewport.
-			world.warm()
+			await world.warm()
+			if (gone) return
 			fit()
 			listen("resize", fit)
 			world.calm = still.matches
@@ -241,6 +243,8 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 			const cat = document.querySelector<HTMLElement>(".walker")
 			const clock = document.querySelector<HTMLElement>(".clock")
 			let last = performance.now(), chapter = -1, tone = "", shown = "", beat = 0, step = 0
+			let smoothFrames = 0, opened = false
+			const readyAt = performance.now()
 			let prevDark = -1, prevGoal = -1, prevPan = 0, prevPeel = -1
 			let prevTermCss = "", prevCatLeft = "", prevCatFrame = "", prevCatFace = ""
 
@@ -248,6 +252,11 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 				frame = requestAnimationFrame(tick)
 				const gap = (now - last) / 1000
 				last = now
+				// Lift the splash only once frames are flowing, so nothing hitches in view.
+				if (!opened) {
+					smoothFrames = gap < .034 ? smoothFrames + 1 : 0
+					if (smoothFrames > 4 || now - readyAt > 900) { opened = true; void openSplash(() => world.arrive()) }
+				}
 				if (document.hidden) return
 				const dt = Math.min(.05, gap)
 				const nextGoal = progress()
@@ -333,7 +342,6 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 					}
 				}
 			}
-			// Paint the first live 3D frame before revealing the canvas so handoff from the poster is seamless.
 			world.update(0)
 			world.render()
 			world.pin(innerWidth, innerHeight)
@@ -353,6 +361,7 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 			panels.forEach(({ el }) => el.removeAttribute("style"))
 			if (landing > 0) sections[landing].scrollIntoView()
 			publish({ status: "flat" })
+			void openSplash()
 		})
 
 		return () => {

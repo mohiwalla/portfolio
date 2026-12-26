@@ -207,8 +207,11 @@ export function passes() {
 		blur: material(blurring, blur),
 		show: material(showing, lens),
 	}
+	// One quad per material, only so they can all be compiled ahead of time.
+	const scene = new THREE.Scene()
+	for (const material of Object.values(materials)) scene.add(new THREE.Mesh(quad.geometry, material))
 	return {
-		blur,
+		blur, scene,
 		draw(renderer: THREE.WebGLRenderer, name: keyof typeof materials, target: THREE.WebGLRenderTarget | null) {
 			quad.material = materials[name]
 			renderer.setRenderTarget(target)

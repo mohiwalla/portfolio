@@ -1,0 +1,184 @@
+import { expect, test, type Page } from "@playwright/test"
+
+const chapters = [
+	["work", "Decillion", "https://decillion.dev"],
+	["yap", "Yap", "https://yap.mohiwalla.com/"],
+	["prox", "Prox", "https://github.com/mohiwalla/prox"],
+	["dino", "Dino 3D", "https://dino.mohiwalla.com/"],
+] as const
+
+async function arrive(page: Page, hash = "") {
+	await page.goto("/" + (hash && "#" + hash))
+	await expect(page.locator("html")).toHaveAttribute("data-valley", "ready", { timeout: 20_000 })
+	if (hash) await expect(page.locator(`#${hash} [data-chapter]`).first()).toHaveAttribute("data-on", "")
+}
+
+test("each project opens from its own link with a working way out", async ({ page }) => {
+	for (const [id, title, href] of chapters) {
+		await arrive(page, id)
+		await expect(page.getByRole("heading", { level: 2, name: title })).toBeVisible()
+		await expect(page.locator(`#${id} .out`)).toHaveAttribute("href", href)
+		await page.goto("about:blank")
+	}
+})
+
+test("a draft waits for approval before it is sent", async ({ page }) => {
+	await arrive(page, "work")
+	await page.getByRole("button", { name: "Draft the update" }).click()
+	const approve = page.getByRole("button", { name: "Approve and send" })
+	await expect(approve).toBeVisible({ timeout: 8000 })
+	await expect(page.locator("#work .note")).toContainText("sign-off on the pricing page")
+	await approve.click()
+	await expect(page.locator("#work .note")).toContainText("Sent.")
+})
+
+test("holding the button types when it is released, by keyboard too", async ({ page }) => {
+	await arrive(page, "yap")
+	const hold = page.getByRole("button", { name: "Hold to yap" })
+	await hold.focus()
+	await page.keyboard.down("Enter")
+	await expect(page.locator(".typed")).toHaveText("Listening…")
+	await page.keyboard.up("Enter")
+	await expect(page.locator(".typed")).toHaveText("Send the prototype to Mira.")
+})
+
+test("every constellation can be reached from the keyboard", async ({ page }) => {
+	await arrive(page, "lab")
+	const names = new Set<string>()
+	const next = page.getByRole("button", { name: "Next side quest" })
+	for (let i = 0; i < 11; i++) {
+		names.add(await page.locator(".quest h3").innerText())
+		await expect(page.locator(".quest .out")).toHaveAttribute("href", /^https:\/\//)
+		await next.press("Enter")
+	}
+	expect(names.size).toBe(11)
+	await expect(page.locator(".quest h3")).toHaveText("Fishpr")
+})
+
+test("a message typed at the desk goes into the email", async ({ page, isMobile }) => {
+	await arrive(page, "contact")
+	const box = page.getByLabel("What are you building?")
+	if (isMobile) await box.fill("A tiny game")
+	else await page.keyboard.type("A tiny game")
+	await expect(box).toHaveValue("A tiny game")
+	await expect(page.locator(".address a")).toHaveAttribute("href", "mailto:kamal@mohiwalla.com")
+	await page.getByRole("link", { name: "Back to the hill" }).click()
+	await expect(page.locator("#top .panel")).toHaveAttribute("data-on", "")
+	expect(await page.evaluate(() => scrollY)).toBe(0)
+})
+
+test("night survives a reload and the cat can be petted", async ({ page }) => {
+	await arrive(page)
+	const dial = page.getByRole("button", { name: "Night mode" })
+	await dial.click()
+	await expect(page.locator("html")).toHaveAttribute("data-tone", "dark")
+	await page.reload()
+	await expect(page.locator("html")).toHaveAttribute("data-tone", "dark", { timeout: 20_000 })
+	await expect(dial).toHaveAttribute("aria-pressed", "true")
+	await page.getByRole("button", { name: "Pet the cat" }).press("Enter")
+	await expect(page.getByText("The real founder.")).toBeVisible()
+})
+
+test("the menu opens, closes with Escape and travels", async ({ page, isMobile }) => {
+	test.skip(!isMobile, "The links are always visible on wide screens")
+	await arrive(page)
+	const menu = page.getByRole("button", { name: "Open menu" })
+	await menu.tap()
+	await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible()
+	await page.keyboard.press("Escape")
+	await expect(menu).toBeFocused()
+	await menu.tap()
+	await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Contact" }).tap()
+	await expect(page.locator(".desk")).toHaveAttribute("data-on", "")
+})
+
+test("the page reads top to bottom when WebGL is missing", async ({ page }) => {
+	await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null })
+	await page.goto("/")
+	await expect(page.locator("html")).toHaveAttribute("data-valley", "flat", { timeout: 20_000 })
+	for (const [, title] of chapters) await expect(page.getByRole("heading", { level: 2, name: title })).toHaveCSS("opacity", "1")
+	const overlap = await page.evaluate(() => {
+		const boxes = Array.from(document.querySelectorAll(".panel, .desk")).map(e => e.getBoundingClientRect())
+		return boxes.some((box, i) => i > 0 && box.top < boxes[i - 1].bottom - 1)
+	})
+	expect(overlap).toBe(false)
+	await page.getByRole("button", { name: "Draft the update" }).click()
+	await expect(page.getByRole("button", { name: "Approve and send" })).toBeVisible({ timeout: 8000 })
+})
+
+test("words stay inside the window from small phones to wide monitors", async ({ page, isMobile }) => {
+	await arrive(page, "yap")
+	const sizes = isMobile ? [[320, 568], [360, 640], [390, 664], [430, 800], [768, 1024]] : [[1024, 700], [1280, 720], [1440, 900], [1920, 1080], [2560, 1300]]
+	for (const [width, height] of sizes) {
+		await page.setViewportSize({ width, height })
+		const outside = await page.evaluate(() => Array.from(document.querySelectorAll(".copy")).flatMap(copy => {
+			const panel = copy.closest<HTMLElement>(".panel")!
+			const shift = new DOMMatrix(getComputedStyle(panel).transform).m42
+			const box = copy.getBoundingClientRect()
+			const top = box.top - shift, bottom = box.bottom - shift
+			return top < 60 || bottom > innerHeight || box.left < 0 || box.right > innerWidth ? [`${copy.closest("section")!.id} ${Math.round(top)}-${Math.round(bottom)}/${innerHeight}`] : []
+		}))
+		expect(outside, `${width} by ${height}`).toEqual([])
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+	}
+})
+
+test("an unknown address offers a way home", async ({ page }) => {
+	await page.goto("/missing")
+	await page.getByRole("link", { name: "Back home" }).click()
+	await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hey, I’m Kamal.")
+})
+
+test.describe("with motion", () => {
+	test.use({ reducedMotion: "no-preference" })
+	test.skip(({ isMobile }) => isMobile, "Uses a mouse and wheel")
+
+	test("scrolling always settles on a place, in both directions", async ({ page }) => {
+		await arrive(page)
+		const stop = async (id: string) => {
+			const top = await page.locator("#" + id).evaluate(e => (e as HTMLElement).offsetTop)
+			await expect.poll(() => page.evaluate(() => Math.round(scrollY)), { timeout: 12_000 }).toBe(top)
+		}
+		await page.mouse.move(700, 600)
+		await page.mouse.wheel(0, 760)
+		await stop("work")
+		await page.mouse.wheel(0, -640)
+		await stop("top")
+	})
+
+	test("the sun can be pulled down, and a cancelled drag puts it back", async ({ page }) => {
+		await arrive(page)
+		const sun = page.locator(".sun")
+		await expect.poll(async () => (await sun.boundingBox())!.x).toBeGreaterThan(300)
+		const box = (await sun.boundingBox())!
+		const x = box.x + box.width / 2, y = box.y + box.height / 2
+		await page.mouse.move(x, y)
+		await page.mouse.down()
+		await page.mouse.move(x, y + 90, { steps: 4 })
+		await sun.dispatchEvent("pointercancel")
+		await page.mouse.up()
+		await expect(page.locator("html")).toHaveAttribute("data-tone", "light")
+		await expect.poll(async () => Math.abs((await sun.boundingBox())!.y - box.y), { timeout: 12_000 }).toBeLessThan(12)
+		await page.mouse.move(x, y)
+		await page.mouse.down()
+		await page.mouse.move(x, y + 330, { steps: 6 })
+		await page.mouse.up()
+		await expect(page.locator("html")).toHaveClass(/night/)
+		await expect(page.locator("html")).toHaveAttribute("data-tone", "dark", { timeout: 12_000 })
+	})
+
+	test("Space plays the dinosaur without scrolling the page", async ({ page }) => {
+		// Arrive with a button from the previous chapter still focused.
+		await arrive(page, "prox")
+		await page.getByRole("button", { name: "Hold to burn tokens" }).click()
+		await page.mouse.move(700, 600)
+		await page.mouse.wheel(0, 760)
+		await expect(page.locator("#dino .panel")).toHaveAttribute("data-on", "")
+		await expect.poll(() => page.evaluate(() => scrollY - document.getElementById("dino")!.offsetTop)).toBe(0)
+		const before = await page.evaluate(() => scrollY)
+		await page.keyboard.press("Space")
+		await expect(page.locator(".score output")).toBeVisible()
+		await expect(page.getByRole("button", { name: "Run again" })).toBeVisible({ timeout: 40_000 })
+		expect(await page.evaluate(() => scrollY)).toBe(before)
+	})
+})

@@ -1,20 +1,10 @@
 import { name } from "@/lib/config"
-import { cn } from "@/lib/utils"
 
-export default function Logo({
-	className = "",
-	...props
-}: React.HTMLAttributes<HTMLSpanElement>) {
+export default function Logo() {
 	return (
-		<span
-			{...props}
-			className={cn(
-				"font-bold text-xl md:text-2xl flex items-center gap-4",
-				className
-			)}
-		>
-			<img src="/images/logo.png" className="h-8 w-full rounded-full" alt="" />
-			<span>{name}</span>
-		</span>
+		<a className="wordmark" href="/#top" aria-label="mohiwalla home">
+			<img src="/images/logo.png" alt="" width="48" height="48" />
+			{name}
+		</a>
 	)
 }

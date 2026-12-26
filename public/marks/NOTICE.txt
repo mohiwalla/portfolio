@@ -1,0 +1,8 @@
+GitHub and LinkedIn marks are from https://svgl.app (github_light.svg and
+linkedin.svg). See SVGL-LICENSE.txt for the library license.
+
+Decillion and Yap use the artwork distributed with their own websites.
+https://decillion.dev/
+https://yap.mohiwalla.com/
+
+Each mark belongs to its respective owner.

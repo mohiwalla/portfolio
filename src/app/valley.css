@@ -80,10 +80,11 @@ small { display: block; font-size: 14px; line-height: 1.4; }
 	width: 100vw;
 	height: 100lvh;
 	opacity: 0;
-	transition: opacity .5s;
 }
 [data-valley="ready"] .valley { opacity: 1; }
 [data-valley="flat"] .valley { display: none; }
+[data-dragging^="sky"], [data-dragging^="sky"] * { user-select: none !important; -webkit-user-select: none !important; }
+[data-dragging="sky-move"], [data-dragging="sky-move"] * { cursor: grabbing !important; }
 
 /* Each chapter reserves scroll distance. Its words stay pinned to the window. */
 .chapter { height: 190svh; }

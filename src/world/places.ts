@@ -83,6 +83,7 @@ export function mill() {
 	root.add(planes, letter)
 
 	const m = new THREE.Matrix4(), from = new THREE.Vector3(), to = new THREE.Vector3(), q = new THREE.Quaternion(), forward = new THREE.Vector3()
+	const Z = new THREE.Vector3(0, 0, 1), sv = new THREE.Vector3()
 	const route = (i: number, t: number, gather: number, out: THREE.Vector3) => {
 		const plot = plots[i % plots.length]
 		const spin = t * .32 + i * 2.1
@@ -106,9 +107,9 @@ export function mill() {
 				const g = clamp(gather * 1.5 - i * .03)
 				route(i, t, g, from); route(i, t + .06, g, to)
 				forward.copy(to).sub(from).normalize()
-				q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), forward)
+				q.setFromUnitVectors(Z, forward)
 				const s = 1.15 * (1 - clamp((g - .8) * 5))
-				planes.setMatrixAt(i, m.compose(from, q, new THREE.Vector3(s, s, s)))
+				planes.setMatrixAt(i, m.compose(from, q, sv.set(s, s, s)))
 			}
 			planes.instanceMatrix.needsUpdate = true
 			letter.visible = sent >= 0 && sent < 4
@@ -173,7 +174,7 @@ export function lighthouse() {
 	// A small dock and a boat.
 	for (let i = 0; i < 7; i++) kit.box([1.4, .14, .62], BEAM, { at: [-3.4 - i * .16, -.25, 4.2 + i * .74], turn: [0, -.22, 0] })
 	for (const [px, pz] of [[-4.6, 5.6], [-3.4, 5.9], [-5.1, 8.4], [-3.9, 8.7]]) kit.box([.18, 1.9, .18], "#5a3529", { at: [px, -.7, pz] })
-	root.add(kit.mesh())
+	root.add(kit.mesh(ink({ clip: true })))
 
 	// Red stripes double as a level meter.
 	const meters = [1, 3, 5].map(i => {
@@ -200,20 +201,27 @@ export function lighthouse() {
 	root.add(bulb, beams)
 
 	// The signal itself: rings that leave the lamp and carry how loud it was.
-	const waves = Array.from({ length: 7 }, () => {
-		const power = { value: 0 }
-		const wave = put(new THREE.Mesh(new THREE.TorusGeometry(1, .016, 5, 72).rotateX(Math.PI / 2), light("col = vec3(1., .82, .5); glow = uPower;", { uPower: power }, "uniform float uPower;")), 0, 12.4, 0)
-		wave.frustumCulled = false
-		root.add(wave)
-		return { wave, power }
-	})
+	const waveCount = 7
+	const waveGeo = new THREE.TorusGeometry(1, .016, 5, 72).rotateX(Math.PI / 2)
+	const wavePowers = new Float32Array(waveCount)
+	const wavePowerAttr = new THREE.InstancedBufferAttribute(wavePowers, 1)
+	wavePowerAttr.setUsage(THREE.DynamicDrawUsage)
+	waveGeo.setAttribute("aPower", wavePowerAttr)
+	const waveMesh = put(new THREE.InstancedMesh(waveGeo, light(
+		"if (vPower < .005) discard; col = vec3(1., .82, .5); glow = vPower;",
+		{}, "attribute float aPower; varying float vPower;", "vPower = aPower;",
+	), waveCount), 0, 12.4, 0)
+	waveMesh.frustumCulled = false
+	waveMesh.visible = false
+	root.add(waveMesh)
+	const waveMat = new THREE.Matrix4(), waveZero = new THREE.Vector3(), waveQuat = new THREE.Quaternion(), waveScale = new THREE.Vector3()
 
 	const history = new Float32Array(VOICE)
 	const texture = new THREE.DataTexture(history, VOICE, 1, THREE.RedFormat, THREE.FloatType)
 	texture.minFilter = texture.magFilter = THREE.NearestFilter
 	texture.needsUpdate = true
 	water.uVoice.value = texture
-	let clock = 0, loud = 0
+	let clock = 0, loud = 0, activeSamples = 0
 	return {
 		root, bulb,
 		/** Set 0 to 1 every frame while someone is talking. */
@@ -224,18 +232,39 @@ export function lighthouse() {
 			clock += dt
 			while (clock > .052) {
 				clock -= .052
-				history.copyWithin(1, 0)
-				history[0] = loud
-				texture.needsUpdate = true
+				if (loud > .001) activeSamples = VOICE
+				if (activeSamples > 0) {
+					history.copyWithin(1, 0)
+					history[0] = loud > .001 ? loud : 0
+					texture.needsUpdate = true
+					activeSamples--
+				}
 			}
-			meters.forEach((m, i) => { m.value = damp(m.value, clamp(loud * 3.6 - i * .7), loud * 3.6 - i * .7 > m.value ? 24 : 5, dt) })
-			waves.forEach(({ wave, power }, i) => {
-				const age = (t * .62 + i / waves.length) % 1
-				const heard = history[Math.min(VOICE - 1, Math.round(age / .62 / .052))]
-				wave.scale.setScalar(1.6 + age * 15)
-				wave.visible = heard > .02
-				power.value = Math.floor(clamp(heard * 2.4) * (1 - age) * 8) / 8
-			})
+			for (let i = 0; i < meters.length; i++) {
+				const m = meters[i]
+				const target = clamp(loud * 3.6 - i * .7)
+				m.value = damp(m.value, target, target > m.value ? 24 : 5, dt)
+			}
+			let anyWave = false
+			if (activeSamples > 0) {
+				for (let i = 0; i < waveCount; i++) {
+					const age = (t * .62 + i / waveCount) % 1
+					const heard = history[Math.min(VOICE - 1, Math.round(age / .62 / .052))]
+					const p = heard > .02 ? Math.floor(clamp(heard * 2.4) * (1 - age) * 8) / 8 : 0
+					wavePowers[i] = p
+					if (p > 0) {
+						anyWave = true
+						waveMesh.setMatrixAt(i, waveMat.compose(waveZero, waveQuat, waveScale.setScalar(1.6 + age * 15)))
+					} else {
+						waveMesh.setMatrixAt(i, waveMat.compose(waveZero, waveQuat, waveScale.setScalar(0)))
+					}
+				}
+				if (anyWave) {
+					wavePowerAttr.needsUpdate = true
+					waveMesh.instanceMatrix.needsUpdate = true
+				}
+			}
+			waveMesh.visible = anyWave
 			beams.rotation.y = t * .42
 			strength.value = clamp(shared.uNight.value * 1.15 + loud * .8, 0, 1.3)
 			lamp.power.value = .5 + shared.uNight.value * .5 + loud * .5
@@ -289,7 +318,7 @@ export function waterworks() {
 	kit.box([24.4, .22, 1.7], BEAM, { at: [.4, TROUGH - .55, 1.3] }).box([24.4, .85, .18], "#8f5a3e", { at: [.4, TROUGH - .2, 2.15] }).box([24.4, .85, .18], "#8f5a3e", { at: [.4, TROUGH - .2, .45] })
 	for (const px of [-10, -4, 2, 8]) kit.box([.5, TROUGH - floor + 1, .5], "#5a3529", { at: [px, (TROUGH + floor) / 2 - 1, 1.7] })
 	const stream = { value: 1 }
-	const flume = new THREE.Mesh(new THREE.PlaneGeometry(24.3, 1.5).rotateX(-Math.PI / 2), rush(stream, "vec2(vW.x * .7 - uTime * 2.6, vW.z * 1.6)"))
+	const flume = new THREE.Mesh(new THREE.PlaneGeometry(24.3, 1.5).rotateX(-Math.PI / 2), rush(stream, 0))
 	root.add(put(flume, .4, TROUGH - .02, 1.3))
 	root.add(put(fall(1.4, 3.2, stream, .7, true), 12.6, TROUGH - 3.2, 1.3))
 
@@ -305,7 +334,7 @@ export function waterworks() {
 	root.add(wheel)
 	kit.box([5.4, 4.6, 4.4], WALL, { at: [18.4, floor + 2.2, .6] }).window([.9, .95, .2], { at: [17.4, floor + 2.6, 2.82] }).window([.9, .95, .2], { at: [19.6, floor + 2.6, 2.82] })
 	kit.add(new THREE.CylinderGeometry(3.3, 3.3, 6.2, 3, 1).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2), BLUE, { at: [18.4, floor + 5.4, .6], scale: [1, .8, 1] })
-	const pool = put(new THREE.Mesh(new THREE.CircleGeometry(5.6, 26).rotateX(-Math.PI / 2), rush(stream, "vec2(length(vP.xz) * .8 - uTime * .9, atan(vP.z, vP.x) * 2.)")), 12.4, floor + .32, 3.2)
+	const pool = put(new THREE.Mesh(new THREE.CircleGeometry(5.6, 26).rotateX(-Math.PI / 2), rush(stream, 1)), 12.4, floor + .32, 3.2)
 	pool.scale.set(1.2, 1, .8)
 	root.add(pool, kit.mesh())
 
@@ -341,11 +370,12 @@ export function waterworks() {
 	return machine
 }
 
-/** Moving water. Three flat tones and a lot of streaks. */
-function rush(power: { value: number }, uv: string) {
+/** Moving water. Three flat tones and a lot of streaks. Shares one shader program for flume and pool. */
+function rush(power: { value: number }, radial: number) {
 	return ink({
-		cast: false, side: THREE.DoubleSide, uniforms: { uFlow: power }, head: "uniform float uFlow;",
-		frag: `vec2 q = ${uv}; float s = texture(uNoise, q * .13).b; float q2 = steps(level(vW, n, .4), 5.);
+		cast: false, side: THREE.DoubleSide, uniforms: { uFlow: power, uRadial: { value: radial } }, head: "uniform float uFlow, uRadial;",
+		frag: `vec2 q = uRadial > .5 ? vec2(length(vP.xz) * .8 - uTime * .9, atan(vP.z, vP.x) * 2.) : vec2(vW.x * .7 - uTime * 2.6, vW.z * 1.6);
+		float s = texture(uNoise, q * .13).b; float q2 = steps(level(vW, n, .4), 5.);
 		vec3 c = s > .6 ? vec3(.93, 1., 1.) : s > .47 ? vec3(.42, .8, .93) : vec3(.19, .56, .8);
 		col = grade(c, q2, lamps(vW, n)); line = 0.;`,
 	})
@@ -353,9 +383,12 @@ function rush(power: { value: number }, uv: string) {
 function fall(wide: number, tall: number, power: { value: number }, throwOut: number, sideways = false) {
 	const geometry = new THREE.PlaneGeometry(wide, 1, 4, 10).translate(0, -.5, 0)
 	const mesh = new THREE.Mesh(geometry, ink({
-		cast: false, side: THREE.DoubleSide, uniforms: { uFlow: power }, head: "uniform float uFlow;",
-		vert: `float d = -p.y; vec3 a = vec3(p.x * (1. + d * .25), ${tall.toFixed(2)} * (1. - d * d), ${throwOut.toFixed(2)} * d);
-		${sideways ? "a = vec3(a.z, a.y, p.x);" : ""} w = m * vec4(a, 1.); n = mat3(m) * ${sideways ? "vec3(1., .3, 0.)" : "vec3(0., .3, 1.)"}; vP = p;`,
+		cast: false, side: THREE.DoubleSide,
+		uniforms: { uFlow: power, uFall: { value: new THREE.Vector3(tall, throwOut, sideways ? 1 : 0) } },
+		head: "uniform float uFlow; uniform vec3 uFall;",
+		vert: `float d = -p.y; vec3 a = vec3(p.x * (1. + d * .25), uFall.x * (1. - d * d), uFall.y * d);
+		if (uFall.z > .5) a = vec3(a.z, a.y, p.x);
+		w = m * vec4(a, 1.); n = mat3(m) * (uFall.z > .5 ? vec3(1., .3, 0.) : vec3(0., .3, 1.)); vP = p;`,
 		frag: `float s = texture(uNoise, vec2(vUv.x * .3, vUv.y * .28 + uTime * .55)).b;
 		if (abs(vUv.x - .5) > uFlow * .52 - s * .12) discard;
 		float q = steps(level(vW, n, .4), 5.);
@@ -381,21 +414,20 @@ export function camp() {
 	put(bike, -2.1, 0, 3).rotation.y = 2.5
 	root.add(bike)
 
-	const flames = new THREE.Group()
-	for (let i = 0; i < 3; i++) {
-		const flame = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 2.1, 1, 1).translate(0, 1.05, 0), ink({
-			cast: false, side: THREE.DoubleSide, uniforms: { uSeed: { value: i * 3.7 } }, head: "uniform float uSeed;",
-			vert: "w = m * vec4(0., 0., 0., 1.); w.xyz += uRight * p.x + vec3(0, p.y, 0);",
-			frag: `vec2 u = vec2(vUv.x - .5, vUv.y);
-			float lick = texture(uNoise, vec2(vUv.x * .12 + uSeed, vUv.y * .1 - uTime * .33)).b;
-			float body = (1. - u.y) * .52 * smoothstep(-.12, .16, u.y) - abs(u.x + (lick - .5) * u.y * .8) - (lick - .5) * .3 * u.y;
-			if (body < .02) discard;
-			col = body > .24 ? vec3(1., .97, .72) : body > .15 ? vec3(1., .77, .29) : body > .075 ? vec3(1., .47, .17) : vec3(.8, .2, .19); glow = .9; line = 0.;`,
-		}))
-		put(flame, (i - 1) * .22, .1, (i - 1) * -.14)
-		flame.frustumCulled = false
-		flames.add(flame)
-	}
+	const flameGeo = new THREE.PlaneGeometry(1.5, 2.1, 1, 1).translate(0, 1.05, 0)
+	flameGeo.setAttribute("aSeed", new THREE.InstancedBufferAttribute(new Float32Array([0, 3.7, 7.4]), 1))
+	const flames = new THREE.InstancedMesh(flameGeo, ink({
+		cast: false, side: THREE.DoubleSide, head: "attribute float aSeed; varying float vSeed;",
+		vert: "w = m * vec4(0., 0., 0., 1.); w.xyz += uRight * p.x + vec3(0, p.y, 0); vSeed = aSeed;",
+		frag: `vec2 u = vec2(vUv.x - .5, vUv.y);
+		float lick = texture(uNoise, vec2(vUv.x * .12 + vSeed, vUv.y * .1 - uTime * .33)).b;
+		float body = (1. - u.y) * .52 * smoothstep(-.12, .16, u.y) - abs(u.x + (lick - .5) * u.y * .8) - (lick - .5) * .3 * u.y;
+		if (body < .02) discard;
+		col = body > .24 ? vec3(1., .97, .72) : body > .15 ? vec3(1., .77, .29) : body > .075 ? vec3(1., .47, .17) : vec3(.8, .2, .19); glow = .9; line = 0.;`,
+	}), 3)
+	const fm = new THREE.Matrix4()
+	for (let i = 0; i < 3; i++) flames.setMatrixAt(i, fm.makeTranslation((i - 1) * .22, .1, (i - 1) * -.14))
+	flames.frustumCulled = false
 	root.add(flames)
 	root.add(embers(new THREE.Vector3(0, .8, 0)))
 	return { root, bike }
@@ -485,13 +517,14 @@ export function flock(count = 13) {
 	const at = Array.from({ length: count }, () => new THREE.Vector3((next() - .5) * 12, 24 + next() * 5, -60 + next() * 10))
 	const v = at.map(() => new THREE.Vector3(3, 0, -1))
 	const m = new THREE.Matrix4(), q = new THREE.Quaternion(), pull = new THREE.Vector3(), way = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1)
+	const lead = new THREE.Vector3(), unitScale = new THREE.Vector3(.95, .95, .95)
 	let panic = 0
 	return {
 		root: mesh,
 		scatter() { panic = 1 },
 		update(t: number, dt: number) {
 			panic = damp(panic, 0, .7, dt)
-			const lead = new THREE.Vector3(Math.sin(t * .11) * 44 - 6, 25 + Math.sin(t * .23) * 5, -84 + Math.cos(t * .11) * 34)
+			lead.set(Math.sin(t * .11) * 44 - 6, 25 + Math.sin(t * .23) * 5, -84 + Math.cos(t * .11) * 34)
 			for (let i = 0; i < count; i++) {
 				pull.copy(lead).sub(at[i]).multiplyScalar(.055 * (1 - panic))
 				for (let k = 0; k < count; k++) if (k !== i) {
@@ -502,7 +535,7 @@ export function flock(count = 13) {
 				v[i].addScaledVector(pull, dt * 3).clampLength(4.5, 8 + panic * 9)
 				at[i].addScaledVector(v[i], dt)
 				q.setFromUnitVectors(Z, way.copy(v[i]).normalize())
-				mesh.setMatrixAt(i, m.compose(at[i], q, new THREE.Vector3(.95, .95, .95)))
+				mesh.setMatrixAt(i, m.compose(at[i], q, unitScale))
 			}
 			mesh.instanceMatrix.needsUpdate = true
 		},

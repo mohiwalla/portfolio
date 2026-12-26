@@ -10,11 +10,12 @@ import { GLASS, room } from "./room"
 import { clouds, dome, setHour, sky } from "./sky"
 import { constellations } from "./stars"
 import { bushes, groves, LEAVES, oak, pines } from "./trees"
-import { clamp, damp, lerp, smooth } from "./util"
+import { damp, lerp, smooth } from "./util"
 
 /** Layer 1 is left out of the lake's reflection: grass, flowers and the lake itself. */
 const DRY = 1
 const FLAT = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false } as const
+const SHADOW_SIZE = 1024
 
 /** One picture on its way to the screen: raw color, normals and depth, then the finished frame. */
 class Stage {
@@ -24,8 +25,13 @@ class Stage {
 	dispose() { this.raw.dispose(); this.mix.dispose() }
 }
 
-export type Target = "cat" | "kamal" | "mill" | "light" | "works" | "lake" | "key" | "nap" | "power" | "leaf" | null
-export type Anchor = { el: HTMLElement; point: () => THREE.Vector3 }
+export type Point3 = { x: number; y: number; z: number }
+export type Target = "cat" | "kamal" | "mill" | "light" | "works" | "lake" | "key" | "nap" | "power" | "lamp" | "leaf" | null
+export type Anchor = { el: HTMLElement; chapter: number; point: () => Point3; _x?: string; _y?: string; _h?: boolean }
+
+const UP = new THREE.Vector3(0, 1, 0)
+const MIST_DAY = new THREE.Vector3(1, .98, .93)
+const MIST_DUSK = new THREE.Vector3(.17, .09, .19)
 
 export class World {
 	renderer: THREE.WebGLRenderer
@@ -69,11 +75,11 @@ export class World {
 	private passes = passes()
 	private valley = new Stage()
 	private desk = new Stage()
-	private wire = new THREE.WebGLRenderTarget(4, 4, { ...FLAT, count: 2 })
-	private reflection = new THREE.WebGLRenderTarget(4, 4, { ...FLAT, count: 2 })
-	private shadow = new THREE.WebGLRenderTarget(2048, 2048, { ...FLAT, depthTexture: new THREE.DepthTexture(2048, 2048, THREE.UnsignedIntType) })
-	private glowA = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false })
-	private glowB = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false })
+	private wire = new THREE.WebGLRenderTarget(4, 4, { ...FLAT })
+	private reflection = new THREE.WebGLRenderTarget(4, 4, { ...FLAT })
+	private shadow = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, { ...FLAT, depthTexture: new THREE.DepthTexture(SHADOW_SIZE, SHADOW_SIZE, THREE.UnsignedIntType) })
+	private glowA = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, generateMipmaps: false })
+	private glowB = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, generateMipmaps: false })
 	private ease = { x: 0, y: 0, brush: 0 }
 	private view = { w: 1, h: 1, ratio: 1, tall: false }
 	private lawns: THREE.Mesh<THREE.InstancedBufferGeometry>[] = []
@@ -81,19 +87,47 @@ export class World {
 	private ray = new THREE.Raycaster()
 	private hits: { target: Target; object: THREE.Object3D }[] = []
 	private slow = 0
+	private crtFrame = 0
+	private crtDirty = true
+	private warming = false
+
+	// Pre-collected render pass lists (zero scene traversal per frame).
+	private casters: { mesh: THREE.Mesh; base: THREE.Material; caster: THREE.ShaderMaterial }[] = []
+	private nonCasters: THREE.Object3D[] = []
+	private nonCasterVis = new Uint8Array(0)
+	private wireMaterials: Ink[] = []
+	private roomPickTargets: THREE.Object3D[] = []
+
+	// Scratch math objects reused across frames.
+	private _forward = new THREE.Vector3()
+	private _right = new THREE.Vector3()
+	private _look = new THREE.Vector3()
+	private _middle = new THREE.Vector3()
+	private _beam = new THREE.Vector3()
+	private _mirrorAim = new THREE.Vector3()
+	private _touchPos = new THREE.Vector3()
+	private _rayCoord = new THREE.Vector2()
+	private _pinVec = new THREE.Vector3()
+	private _cornerA = new THREE.Vector3()
+	private _cornerB = new THREE.Vector3()
+	private _aim = { x: 0, y: 0 }
+	private _roomAim = { x: 0, y: 0 }
 
 	constructor(canvas: HTMLCanvasElement, small = false) {
 		const renderer = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance" })
+		renderer.debug.checkShaderErrors = import.meta.env.DEV
 		renderer.outputColorSpace = THREE.LinearSRGBColorSpace
 		renderer.autoClear = false
 		renderer.info.autoReset = false
 		shared.uShadow.value = this.shadow.depthTexture
-		water.uMirror.value = this.reflection.textures[0]
-		mixer.tWire.value = this.wire.textures[0]
+		shared.uShadowSize.value = SHADOW_SIZE
+		water.uMirror.value = this.reflection.texture
+		mixer.tWire.value = this.wire.texture
 		lens.tGlow.value = this.glowA.texture
 		shared.uNoise.value = noiseTexture()
 		shared.uGround.value = groundTexture()
 		this.build(small)
+		this.indexScene()
 		let count = 0
 		this.scene.traverse(o => {
 			const mesh = o as THREE.InstancedMesh
@@ -105,6 +139,21 @@ export class World {
 		this.triangles = Math.round(count)
 	}
 
+	private indexScene() {
+		const wireSet = new Set<Ink>()
+		this.scene.traverse(o => {
+			const mesh = o as THREE.Mesh
+			if (!mesh.isMesh && !(o as THREE.LineSegments).isLineSegments) return
+			const mat = mesh.material as Ink | undefined
+			if (mat?.caster) this.casters.push({ mesh, base: mat, caster: mat.caster })
+			else this.nonCasters.push(mesh)
+			if (mesh.isMesh && mat?.isShaderMaterial) wireSet.add(mat)
+		})
+		this.nonCasterVis = new Uint8Array(this.nonCasters.length)
+		this.wireMaterials = Array.from(wireSet)
+		this.roomPickTargets = [this.room.capBases, this.room.nap, this.room.power, this.room.lamp, this.room.plant]
+	}
+
 	/**
 	 * Draws every object through every pass once, behind the intro. Without this,
 	 * the GPU driver compiles shaders mid-flight and the first visit to each place hitches.
@@ -113,15 +162,18 @@ export class World {
 		const culled: THREE.Object3D[] = []
 		for (const scene of [this.scene, this.room.scene]) scene.traverse(o => { if (o.frustumCulled) { o.frustumCulled = false; culled.push(o) } })
 		const { goal } = this
+		this.warming = true
 		for (const stop of [6, 7]) {
 			this.goal = this.at = stop
 			this.update(1 / 60)
 			this.stars.root.visible = true
 			this.render()
 		}
+		this.warming = false
 		culled.forEach(o => { o.frustumCulled = true })
 		this.goal = this.at = goal
 		this.time = this.born = 0
+		this.crtDirty = true
 	}
 
 	private build(small: boolean) {
@@ -184,12 +236,19 @@ export class World {
 		const { w, h } = this.view
 		const wide = w / h, glass = GLASS.w / GLASS.h
 		const inside = this.pull > 0
-		const vw = inside && wide < glass ? Math.round(h * glass) : w
-		const vh = inside && wide >= glass ? Math.round(w / glass) : h
+		let vw = inside && wide < glass ? Math.round(h * glass) : w
+		let vh = inside && wide >= glass ? Math.round(w / glass) : h
+		// When settled on the desk, the CRT covers a fraction of the screen so 0.6x is still super-sampled.
+		if (this.pull >= .995) {
+			vw = Math.max(4, Math.round(vw * .6))
+			vh = Math.max(4, Math.round(vh * .6))
+		}
+		vw = Math.max(4, vw); vh = Math.max(4, vh)
 		if (this.valley.raw.width === vw && this.valley.raw.height === vh) return
 		this.valley.size(vw, vh)
-		this.reflection.setSize(vw, vh)
+		this.reflection.setSize(Math.max(4, vw >> 1), Math.max(4, vh >> 1))
 		water.uResolution.value.set(vw, vh)
+		this.crtDirty = true
 	}
 
 	/** Drop detail step by step if this device can't keep up. */
@@ -209,18 +268,19 @@ export class World {
 	/** Where a pointer ray meets the ground or the lake. */
 	private touch() {
 		const { origin, direction } = this.ray.ray
-		const p = origin.clone()
+		const p = this._touchPos.copy(origin)
 		for (let i = 0; i < 90; i++) {
 			const h = Math.max(0, height(p.x, p.z))
 			if (p.y < h + .05) return p
 			p.addScaledVector(direction, Math.max(.25, (p.y - h) * .55))
-			if (p.distanceTo(origin) > 260) break
+			if (p.distanceToSquared(origin) > 260 * 260) break
 		}
 		return null
 	}
 
 	private aim() {
-		this.ray.setFromCamera(new THREE.Vector2(this.pointer.x, -this.pointer.y), this.pull > .3 ? this.room.camera : this.camera)
+		this._rayCoord.set(this.pointer.x, -this.pointer.y)
+		this.ray.setFromCamera(this._rayCoord, this.pull > .3 ? this.room.camera : this.camera)
 	}
 
 	/** What is under the pointer right now. */
@@ -228,11 +288,13 @@ export class World {
 		this.aim()
 		if (this.pull > .3) {
 			const { room } = this
-			const hit = this.ray.intersectObjects([...room.caps, room.nap, room.power, room.plant], true)[0]
-			for (let o: THREE.Object3D | null = hit?.object ?? null; o; o = o.parent) {
-				if (o.userData.key) return { target: "key", key: o.userData.key }
+			const hit = this.ray.intersectObjects(this.roomPickTargets, true)[0]
+			if (!hit) return { target: null }
+			if (hit.object === room.capBases && hit.instanceId !== undefined) return { target: "key", key: room.keyCode(hit.instanceId) }
+			for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) {
 				if (o === room.nap) return { target: "nap" }
 				if (o === room.power) return { target: "power" }
+				if (o === room.lamp) return { target: "lamp" }
 				if (o === room.plant) return { target: "leaf" }
 			}
 			return { target: null }
@@ -244,10 +306,10 @@ export class World {
 	}
 
 	private cast() {
-		const { sun, camera, renderer, scene } = this
+		const { sun, camera, renderer, scene, casters, nonCasters, nonCasterVis } = this
 		const reach = 32
-		const forward = camera.getWorldDirection(new THREE.Vector3())
-		const middle = camera.position.clone().addScaledVector(forward, lerp(20, 40, smooth(.3, 1, this.at) * smooth(7, 6.6, this.at)))
+		camera.getWorldDirection(this._forward)
+		const middle = this._middle.copy(camera.position).addScaledVector(this._forward, lerp(20, 40, smooth(.3, 1, this.at) * smooth(7, 6.6, this.at)))
 		sun.position.copy(middle).addScaledVector(shared.uLight.value, 110)
 		sun.up.set(0, 1, 0)
 		sun.lookAt(middle)
@@ -256,27 +318,33 @@ export class World {
 		sun.updateProjectionMatrix()
 		sun.updateMatrixWorld()
 		// Lock the shadow grid to whole texels so edges never crawl while flying.
-		const texel = reach * 2 / 2048
+		const texel = reach * 2 / SHADOW_SIZE
 		const p = middle.applyMatrix4(sun.matrixWorldInverse)
 		const dx = p.x - Math.round(p.x / texel) * texel, dy = p.y - Math.round(p.y / texel) * texel
 		sun.left -= dx; sun.right -= dx; sun.top -= dy; sun.bottom -= dy
 		sun.updateProjectionMatrix()
 		shared.uShadowMat.value.multiplyMatrices(sun.projectionMatrix, sun.matrixWorldInverse)
 
-		const swapped: [THREE.Mesh, THREE.Material][] = [], hidden: THREE.Object3D[] = []
-		scene.traverseVisible(o => {
-			const mesh = o as THREE.Mesh
-			if (!mesh.isMesh && !(o as THREE.LineSegments).isLineSegments) return
-			const caster = (mesh.material as Ink).caster
-			if (caster) { swapped.push([mesh, mesh.material as THREE.Material]); mesh.material = caster }
-			else hidden.push(mesh)
-		})
-		hidden.forEach(o => { o.visible = false })
+		for (let i = 0; i < casters.length; i++) casters[i].mesh.material = casters[i].caster
+		for (let i = 0; i < nonCasters.length; i++) {
+			const o = nonCasters[i]
+			nonCasterVis[i] = o.visible ? 1 : 0
+			o.visible = false
+		}
+		// Detach uShadow while rendering into this.shadow so WebGL never sees a feedback loop.
+		const prevShadow = shared.uShadow.value
+		shared.uShadow.value = null
 		renderer.setRenderTarget(this.shadow)
-		renderer.clear()
+		if (this.warming) {
+			renderer.setScissorTest(true)
+			renderer.setScissor(0, 0, 4, 4)
+		}
+		renderer.clearDepth()
 		renderer.render(scene, sun)
-		hidden.forEach(o => { o.visible = true })
-		swapped.forEach(([mesh, material]) => { mesh.material = material })
+		if (this.warming) renderer.setScissorTest(false)
+		shared.uShadow.value = prevShadow
+		for (let i = 0; i < nonCasters.length; i++) if (nonCasterVis[i]) nonCasters[i].visible = true
+		for (let i = 0; i < casters.length; i++) casters[i].mesh.material = casters[i].base
 	}
 
 	update(dt: number) {
@@ -296,27 +364,24 @@ export class World {
 		this.night = shared.uNight.value
 		sky.uSunSize.value = shot.sun
 
-		// The world draws itself in: fat pixels resolve, then the trees spring up.
-		const birth = this.calm ? 1 : clamp(this.born / 2.2)
-		lens.uBlock.value = birth < 1 ? Math.max(1, Math.round(2 ** (5 * (1 - smooth(0, .62, birth))))) : 1
-		lens.uFade.value = 1 - smooth(0, .3, birth)
-		const g = clamp((birth - .24) / .76)
-		shared.uGrow.value = g >= 1 ? 1 : Math.max(.001, 1 - Math.cos(g * Math.PI * 2.2) * (1 - g) ** 2.4)
+		// Immediate crisp reveal so the handoff from the instant opening poster is seamless.
+		lens.uBlock.value = 1
+		lens.uFade.value = 0
+		shared.uGrow.value = 1
 
 		ease.x = damp(ease.x, this.pointer.x * still, 3.4, dt)
 		ease.y = damp(ease.y, this.pointer.y * still, 3.4, dt)
 		this.pan.at = damp(this.pan.at, this.pan.goal, 7, dt)
-		const forward = shot.aim.clone().sub(shot.eye)
+		const forward = this._forward.copy(shot.aim).sub(shot.eye)
 		const sway = Math.min(1, forward.length() / 24) * .85
 		forward.normalize()
-		const up = new THREE.Vector3(0, 1, 0)
-		const right = forward.clone().cross(up).normalize()
+		const right = this._right.copy(forward).cross(UP).normalize()
 		// The pointer moves the camera itself, so depth stays consistent everywhere.
 		camera.position.copy(shot.eye).addScaledVector(right, ease.x * sway)
 		camera.position.y -= ease.y * .4 * sway
-		const look = shot.aim.clone().addScaledVector(right, ease.x * .3 * sway)
+		const look = this._look.copy(shot.aim).addScaledVector(right, ease.x * .3 * sway)
 		const inSky = smooth(4.6, 5, this.at) * smooth(5.4, 5, this.at)
-		if (inSky > 0) look.sub(shot.eye).applyAxisAngle(up, -this.pan.at * inSky).add(shot.eye)
+		if (inSky > 0) look.sub(shot.eye).applyAxisAngle(UP, -this.pan.at * inSky).add(shot.eye)
 		camera.lookAt(look)
 		const wide = this.view.w / this.view.h, glass = GLASS.w / GLASS.h
 		const half = Math.tan(shot.fov * Math.PI / 360)
@@ -332,41 +397,54 @@ export class World {
 
 		mixer.uFogAmount.value = shot.fog
 		mixer.uRays.value = shot.rays * (1 - this.night) * smooth(-.05, .05, sky.uSun.value.y)
-		mixer.uMist.value.set(...shot.mist, 0)
+		mixer.uMist.value.set(shot.mist[0], shot.mist[1], shot.mist[2], 0)
 		// Mist takes the color of the sky behind the words, so ink always reads on it.
 		const mist = mixer.uMistColor.value.lerpVectors(sky.uSky.value[2], sky.uFog.value, .4)
-		mist.lerp(new THREE.Vector3(1, .98, .93), .68 * (1 - smooth(.2, .7, this.night))).multiplyScalar(lerp(1, .42, smooth(.2, 1, this.night)))
+		mist.lerp(MIST_DAY, .68 * (1 - smooth(.2, .7, this.night))).multiplyScalar(lerp(1, .42, smooth(.2, 1, this.night)))
 		// From sunset on the words are cream, so the mist behind them turns to dusk.
 		const dusk = smooth(3.5, 3.85, this.at) * smooth(6.5, 6.25, this.at)
-		mist.lerp(new THREE.Vector3(.17, .09, .19), dusk * .9)
+		mist.lerp(MIST_DUSK, dusk * .9)
 		mixer.uPeel.value.set(smooth(5.62, 5.92, this.at) * smooth(6.3, 6.08, this.at), damp(mixer.uPeel.value.y, this.peel, 6, dt), 0)
 
+		// Compact only active lamps (power > 0.005) so daylight shaders skip 4/5 lamp loops.
 		const n = this.night, flicker = .86 + .14 * Math.sin(this.time * 11) * Math.sin(this.time * 7.3)
-		const lamp = (i: number, x: number, y: number, z: number, reach: number, color: [number, number, number], power: number) => {
-			shared.uLampPos.value[i].set(x, y, z, reach)
-			shared.uLampCol.value[i].set(...color).multiplyScalar(power)
+		let lampCount = 0
+		const pushLamp = (x: number, y: number, z: number, reach: number, r: number, g_: number, b: number, power: number) => {
+			if (power <= .005) return
+			shared.uLampPos.value[lampCount].set(x, y, z, reach)
+			shared.uLampCol.value[lampCount].set(r * power, g_ * power, b * power)
+			lampCount++
 		}
-		lamp(0, 3.78, this.kamal.root.position.y + 1.1, -.24, 3.1, [.62, .8, 1.02], n * 1.15)
-		lamp(1, PLACES.camp.x, this.camp.root.position.y + 1.1, PLACES.camp.z, 15, [1.5, .74, .3], (.25 + n * .9) * flicker)
-		lamp(2, PLACES.light.x, 13.5, PLACES.light.z, 24, [1.1, .8, .45], n * .8)
-		lamp(3, PLACES.mill.x + 2, this.mill.root.position.y + 4, PLACES.mill.z + 10, 24, [1.2, .72, .34], n * .95)
-		lamp(4, PLACES.works.x - 10, 8, PLACES.works.z + 9, 26, [1.15, .7, .36], n * .9)
+		pushLamp(3.78, this.kamal.root.position.y + 1.1, -.24, 3.1, .62, .8, 1.02, n * 1.15)
+		pushLamp(PLACES.camp.x, this.camp.root.position.y + 1.1, PLACES.camp.z, 15, 1.5, .74, .3, (.25 + n * .9) * flicker)
+		pushLamp(PLACES.light.x, 13.5, PLACES.light.z, 24, 1.1, .8, .45, n * .8)
+		pushLamp(PLACES.mill.x + 2, this.mill.root.position.y + 4, PLACES.mill.z + 10, 24, 1.2, .72, .34, n * .95)
+		pushLamp(PLACES.works.x - 10, 8, PLACES.works.z + 9, 26, 1.15, .7, .36, n * .9)
+		shared.uLampCount.value = lampCount
 
-		const aim = { x: ease.x, y: -ease.y }
+		this._aim.x = ease.x; this._aim.y = -ease.y
 		const step = dt * still
-		this.kamal.screen.power.value = lerp(.35, 1, n)
-		this.kamal.update(this.time * still, dt, aim)
-		this.cat.update(this.time * still, dt, aim)
-		this.mill.update(this.time, step)
-		this.light.update(this.time, step)
-		this.works.update(this.time, step)
-		this.flock.update(this.time, step)
-		if (Math.abs(this.at - 4) < 1) this.ridge.update(step)
+		const valleyLit = this.pull < .995 || room.uniforms.uPower.value > .005
+		if (valleyLit) {
+			if (this.at < 1.2 || this.at > 6.2) {
+				this.kamal.screen.power.value = lerp(.35, 1, n)
+				this.kamal.update(this.time * still, dt, this._aim)
+				this.cat.update(this.time * still, dt, this._aim)
+			}
+			if (this.at < 2.2 || this.at > 5.4 || this.mill.state.busy) this.mill.update(this.time, step)
+			if (this.at < 3.4 || this.at > 5.4 || this.light.voice > .01) this.light.update(this.time, step)
+			if ((this.at > 1.8 && this.at < 4.2) || this.at > 5.4 || this.works.demand > .01) this.works.update(this.time, step)
+			this.flock.update(this.time, step)
+			if (Math.abs(this.at - 4) < 1) this.ridge.update(step)
+		}
 		this.stars.seen = smooth(4.5, 4.85, this.at) * smooth(5.6, 5.25, this.at)
-		this.stars.update(dt)
+		if (this.stars.seen > 0 || this.stars.root.visible) this.stars.update(dt)
 		sky.uClear.value = this.stars.seen
 		room.uniforms.uType.value = smooth(.9, 1, this.pull) * .8
-		if (this.pull > 0) room.update(this.time * still, dt, this.pull, wide, { x: this.pointer.x * still, y: this.pointer.y * still })
+		if (this.pull > 0) {
+			this._roomAim.x = this.pointer.x * still; this._roomAim.y = this.pointer.y * still
+			room.update(this.time * still, dt, this.pull, wide, this._roomAim)
+		}
 
 		const brush = shared.uBrush.value
 		if (this.pull === 0 && this.pointer.over && !this.calm) {
@@ -377,20 +455,34 @@ export class World {
 		} else brush.w = damp(brush.w, 0, 6, dt)
 	}
 
-	/** Pins page elements to things in the valley. */
+	/** Pins page elements to things in the valley. Only updates anchors near the active chapter. */
 	pin(width: number, height: number) {
-		for (const { el, point } of this.anchors) {
-			const p = point().project(this.camera)
-			el.style.transform = `translate3d(${((p.x * .5 + .5) * width).toFixed(1)}px,${((.5 - p.y * .5) * height).toFixed(1)}px,0)`
-			el.style.visibility = p.z > 1 ? "hidden" : ""
+		const p = this._pinVec
+		for (let i = 0; i < this.anchors.length; i++) {
+			const a = this.anchors[i]
+			if (Math.abs(this.at - a.chapter) > .65) continue
+			const pt = a.point()
+			p.set(pt.x, pt.y, pt.z).project(this.camera)
+			const hide = p.z > 1
+			if (hide !== a._h) {
+				a.el.style.visibility = hide ? "hidden" : ""
+				a._h = hide
+			}
+			if (hide) continue
+			const x = ((p.x * .5 + .5) * width).toFixed(1)
+			const y = ((.5 - p.y * .5) * height).toFixed(1)
+			if (x !== a._x || y !== a._y) {
+				a.el.style.transform = `translate3d(${x}px,${y}px,0)`
+				a._x = x; a._y = y
+			}
 		}
 	}
 
 	/** The glass as a rectangle on the page, so real text can sit on the screen. */
 	screen(width: number, height: number) {
 		const { glass, camera } = this.room
-		const corner = (x: number, y: number) => glass.localToWorld(new THREE.Vector3(x * GLASS.w / 2, y * GLASS.h / 2, 0)).project(camera)
-		const a = corner(-1, 1), b = corner(1, -1)
+		const a = glass.localToWorld(this._cornerA.set(-GLASS.w / 2, GLASS.h / 2, 0)).project(camera)
+		const b = glass.localToWorld(this._cornerB.set(GLASS.w / 2, -GLASS.h / 2, 0)).project(camera)
 		return { left: (a.x * .5 + .5) * width, top: (.5 - a.y * .5) * height, width: (b.x - a.x) * .5 * width, height: (a.y - b.y) * .5 * height }
 	}
 
@@ -407,42 +499,51 @@ export class World {
 	render() {
 		const { renderer, scene, camera, mirror, passes, valley, room } = this
 		renderer.info.reset()
-		shared.uRight.value.setFromMatrixColumn(camera.matrixWorld, 0)
-		shared.uShadowOn.value = 1
-		this.cast()
+		const settledCrt = this.pull >= .995
+		const needValley = !settledCrt || (room.uniforms.uPower.value > .005 && (this.crtDirty || this.calm || (++this.crtFrame & 1) === 0))
+		if (needValley) this.crtDirty = false
 
-		if (this.at < 3.6 || this.at > 4.9) {
-			mirror.copy(camera)
-			mirror.position.y = -camera.position.y
-			const aim = camera.position.clone().add(camera.getWorldDirection(new THREE.Vector3()))
-			mirror.up.set(0, 1, 0)
-			mirror.lookAt(aim.x, -aim.y, aim.z)
-			mirror.projectionMatrix.copy(camera.projectionMatrix)
-			mirror.projectionMatrix.elements[9] *= -1
-			mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert()
-			mirror.updateMatrixWorld()
-			mirror.layers.set(0)
-			shared.uClip.value = -.1
-			shared.uEye.value.copy(mirror.position)
-			shared.uShadowOn.value = 0
-			renderer.setRenderTarget(this.reflection)
+		if (needValley) {
+			shared.uRight.value.setFromMatrixColumn(camera.matrixWorld, 0)
+			shared.uShadowOn.value = 1
+			this.cast()
+
+			// Skip lake reflection when looking away from the valley (ridge & night sky).
+			if (this.at < 3.6 || this.at > 5.5) {
+				mirror.copy(camera)
+				mirror.position.y = -camera.position.y
+				camera.getWorldDirection(this._forward)
+				this._mirrorAim.copy(camera.position).add(this._forward)
+				mirror.up.set(0, 1, 0)
+				mirror.lookAt(this._mirrorAim.x, -this._mirrorAim.y, this._mirrorAim.z)
+				mirror.projectionMatrix.copy(camera.projectionMatrix)
+				mirror.projectionMatrix.elements[9] *= -1
+				mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert()
+				mirror.updateMatrixWorld()
+				mirror.layers.set(0)
+				shared.uClip.value = -.1
+				shared.uEye.value.copy(mirror.position)
+				shared.uShadowOn.value = 0
+				renderer.setRenderTarget(this.reflection)
+				renderer.clear()
+				renderer.render(scene, mirror)
+			}
+			shared.uClip.value = -1e4
+			shared.uShadowOn.value = 1
+			shared.uEye.value.copy(camera.position)
+			camera.layers.enable(DRY)
+			renderer.setRenderTarget(valley.raw)
 			renderer.clear()
-			renderer.render(scene, mirror)
-		}
-		shared.uClip.value = -1e4
-		shared.uShadowOn.value = 1
-		shared.uEye.value.copy(camera.position)
-		camera.layers.enable(DRY)
-		renderer.setRenderTarget(valley.raw)
-		renderer.clear()
-		renderer.render(scene, camera)
-		if (mixer.uPeel.value.x > .001) this.trace()
+			renderer.render(scene, camera)
+			if (mixer.uPeel.value.x > .001) this.trace()
 
-		const beam = sky.uSun.value.clone().multiplyScalar(500).add(camera.position)
-		const ahead = beam.clone().sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3())) > 0
-		beam.project(camera)
-		mixer.uSunAt.value.set(beam.x * .5 + .5, beam.y * .5 + .5, Number(ahead))
-		this.compose(valley, camera)
+			this._beam.copy(sky.uSun.value).multiplyScalar(500).add(camera.position)
+			camera.getWorldDirection(this._forward)
+			const ahead = sky.uSun.value.dot(this._forward) > 0
+			this._beam.project(camera)
+			mixer.uSunAt.value.set(this._beam.x * .5 + .5, this._beam.y * .5 + .5, Number(ahead))
+			this.compose(valley, camera)
+		}
 
 		let shown = valley
 		if (this.pull > 0) {
@@ -471,21 +572,23 @@ export class World {
 		passes.draw(renderer, "show", null)
 	}
 
-	/** Draws the same scene again as bare triangles for the pulled-apart view. */
+	/** Draws the same scene again as bare triangles for the pulled-apart view, scissored to the wireframe strip. */
 	private trace() {
-		const { renderer, scene, camera } = this
-		const changed = new Set<Ink>()
-		scene.traverseVisible(o => {
-			const mesh = o as THREE.Mesh
-			const material = mesh.material as Ink | undefined
-			if (mesh.isMesh && material?.isShaderMaterial) { material.wireframe = true; changed.add(material) }
-		})
-		renderer.setRenderTarget(this.wire)
+		const { renderer, scene, camera, wire, wireMaterials } = this
+		const shift = (mixer.uPeel.value.y - .5) * .55
+		const maxUvX = (-0.3 - shift) / 1.12 + .5 + .095
+		if (maxUvX <= 0) return
+		const sw = Math.min(wire.width, Math.ceil(maxUvX * wire.width))
+		for (let i = 0; i < wireMaterials.length; i++) wireMaterials[i].wireframe = true
+		renderer.setRenderTarget(wire)
+		renderer.setScissorTest(true)
+		renderer.setScissor(0, 0, sw, wire.height)
 		renderer.setClearColor(0x120c18, 1)
 		renderer.clear()
 		renderer.render(scene, camera)
+		renderer.setScissorTest(false)
 		renderer.setClearColor(0x000000, 0)
-		changed.forEach(m => { m.wireframe = false })
+		for (let i = 0; i < wireMaterials.length; i++) wireMaterials[i].wireframe = false
 	}
 
 	dispose() {

@@ -1,6 +1,7 @@
 import * as THREE from "three"
+import { ink } from "./ink"
 import { glowing, group, Kit } from "./kit"
-import { damp } from "./util"
+import { damp, rgb } from "./util"
 
 const SKIN = "#cf8a55", SKIN_DARK = "#a9633d", BEARD = "#2a1d25", COAT = "#f26a2c", COAT_DARK = "#c4451f"
 const DENIM = "#3a4a80", WHITE = "#f7f0e2", INK = "#1d1620", STEEL = "#aab3c4"
@@ -32,14 +33,13 @@ export function kamal() {
 		.ring(.083, .017, INK, { at: [s * .113, .31, .292], turn: [0, s * .22, 0] })
 		.box([.2, .018, .018], INK, { at: [s * .255, .325, .17], turn: [0, s * 1.15, 0] })
 	face.box([.06, .018, .02], INK, { at: [0, .325, .312] })
-	const phones = new Kit()
 		.ring(.335, .03, WHITE, { at: [0, .27, -.03] }, Math.PI)
-	for (const s of [-1, 1]) phones
+	for (const s of [-1, 1]) face
 		.tube(.135, .135, .09, WHITE, { at: [s * .325, .25, -.03], turn: [0, 0, Math.PI / 2] }, 16)
 		.tube(.09, .09, .05, COAT, { at: [s * .375, .25, -.03], turn: [0, 0, Math.PI / 2] }, 14)
 	const eyes = new Kit().ball(1, INK, { at: [-.108, 0, 0], scale: [.027, .037, .02] }, 8).ball(1, INK, { at: [.108, 0, 0], scale: [.027, .037, .02] }, 8).mesh()
 	at(eyes, 0, .312, .283)
-	const head = group(face.mesh(), phones.mesh(), eyes)
+	const head = group(face.mesh(), eyes)
 	at(head, 0, 1.08, .02)
 
 	const legs = new Kit()
@@ -129,8 +129,17 @@ export function cat() {
 	const head = group(skull.mesh(), eyes)
 	at(head, 0, .5, .05)
 
-	const links = Array.from({ length: 13 }, (_, i) => new Kit().ball(.056 - i * .0014, i > 10 ? SOFT : FUR, {}, 8).mesh())
-	const root = group(body, head, ...links)
+	const tailCount = 13
+	const tailGeo = new Kit().ball(1, "#ffffff", {}, 8).geometry()
+	const tailMesh = new THREE.InstancedMesh(tailGeo, ink(), tailCount)
+	tailMesh.frustumCulled = false
+	const colFur = rgb(FUR), colSoft = rgb(SOFT), tmpCol = new THREE.Color()
+	for (let i = 0; i < tailCount; i++) {
+		const c = i > 10 ? colSoft : colFur
+		tailMesh.setColorAt(i, tmpCol.setRGB(c.x, c.y, c.z))
+	}
+	const tailMat = new THREE.Matrix4(), tailPos = new THREE.Vector3(), tailScale = new THREE.Vector3(), tailQuat = new THREE.Quaternion()
+	const root = group(body, head, tailMesh)
 	head.scale.setScalar(1.28)
 	let turn = 0, tilt = 0, shut = 0, blink = 3
 	return {
@@ -146,11 +155,16 @@ export function cat() {
 			turn = damp(turn, content ? Math.sin(t * 2.5) * .14 : aim.x * 1.05, 6, dt)
 			tilt = damp(tilt, content ? -.3 : -aim.y * .4, 6, dt)
 			head.rotation.set(tilt, turn, content ? Math.sin(t * 2) * .13 : Math.sin(t * .7) * .04)
-			links.forEach((link, i) => {
+			const freq = content ? 4 : 1.5
+			for (let i = 0; i < tailCount; i++) {
 				const k = i / 12
-				const sway = Math.sin(t * (content ? 4 : 1.5) - k * 2.1) * k
-				link.position.set(-.16 - k * .34 + sway * .05, .05 + k * k * .34, -.2 - k * .1 + sway * .16)
-			})
+				const sway = Math.sin(t * freq - k * 2.1) * k
+				const r = .056 - i * .0014
+				tailPos.set(-.16 - k * .34 + sway * .05, .05 + k * k * .34, -.2 - k * .1 + sway * .16)
+				tailScale.setScalar(r)
+				tailMesh.setMatrixAt(i, tailMat.compose(tailPos, tailQuat, tailScale))
+			}
+			tailMesh.instanceMatrix.needsUpdate = true
 		},
 	}
 }

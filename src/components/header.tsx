@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Menu, Moon, Sun, Volume2, VolumeX, X } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip"
 import type { Daylight } from "@/hooks/use-daylight"
@@ -10,15 +10,20 @@ export default function Header({ daylight }: { daylight: Daylight }) {
 	const [loud, setLoud] = useState(false)
 	const menuButton = useRef<HTMLButtonElement>(null)
 
+	useEffect(() => {
+		if (!open) return
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== "Escape") return
+			setOpen(false)
+			menuButton.current?.focus()
+		}
+		window.addEventListener("keydown", onKey)
+		return () => window.removeEventListener("keydown", onKey)
+	}, [open])
+
 	return (
 		<header
 			className="masthead"
-			onKeyDown={event => {
-				if (open && event.key === "Escape") {
-					setOpen(false)
-					menuButton.current?.focus()
-				}
-			}}
 			onBlur={event => {
 				if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
 			}}

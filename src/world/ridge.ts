@@ -9,7 +9,9 @@ type Cell = [number, number, number, string]
 
 /** Builds only the faces you can see, so a dinosaur costs about as much as a house. */
 function voxels(cells: Cell[], tones: Record<string, [number, number, number]>, unit = UNIT) {
-	const filled = new Set(cells.map(([x, y, z]) => `${x},${y},${z}`))
+	const key = (x: number, y: number, z: number) => ((x + 64) << 16) | ((y + 64) << 8) | (z + 64)
+	const filled = new Set<number>()
+	for (let i = 0; i < cells.length; i++) { const c = cells[i]; filled.add(key(c[0], c[1], c[2])) }
 	const position: number[] = [], normal: number[] = [], tint: number[] = []
 	const faces: [number[], number[][]][] = [
 		[[1, 0, 0], [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]]], [[-1, 0, 0], [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]]],
@@ -17,12 +19,13 @@ function voxels(cells: Cell[], tones: Record<string, [number, number, number]>, 
 		[[0, 0, 1], [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]], [[0, 0, -1], [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]]],
 	]
 	for (const [x, y, z, kind] of cells) for (const [n, corners] of faces) {
-		if (filled.has(`${x + n[0]},${y + n[1]},${z + n[2]}`)) continue
+		if (filled.has(key(x + n[0], y + n[1], z + n[2]))) continue
+		const t = tones[kind]
 		for (const i of [0, 1, 2, 0, 2, 3]) {
 			const c = corners[i]
 			position.push((x + c[0]) * unit, (y + c[1]) * unit, (z + c[2]) * unit)
-			normal.push(...n)
-			tint.push(...tones[kind])
+			normal.push(n[0], n[1], n[2])
+			tint.push(t[0], t[1], t[2])
 		}
 	}
 	const geometry = new THREE.BufferGeometry()
@@ -63,7 +66,7 @@ function cactus(rows: string[]) {
 	return voxels(cells, GREEN)
 }
 
-const GRAVITY = -46, LEAP = 17.5
+const GRAVITY = -54, LEAP = 21.2
 
 /** The runner. Autopilot plays until the visitor takes over. */
 export function ridge() {
@@ -98,27 +101,30 @@ export function ridge() {
 	root.add(pebble)
 
 	const START = -8
-	let y = 0, vy = 0, gap = 1.4, ticks = 0, squash = 0, crash = 0
-	const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3()
+	let y = 0, vy = 0, gap = 1.4, ticks = 0, squash = 0, crash = 0, jumpBuffer = 0, fastFall = false
+	const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0)
 	const game = {
 		root, body,
 		mode: "demo" as "demo" | "play" | "over",
 		score: 0, best: 0, speed: 0,
 		onjump: null as null | (() => void), oncrash: null as null | (() => void),
 		jump(this: { mode: string }) {
-			if (game.mode === "over") { if (crash > .45) game.start(); return }
+			if (game.mode === "over") { if (crash > .35) game.start(); return }
 			if (game.mode === "demo") { game.start(); return }
-			if (y === 0) { vy = LEAP; game.onjump?.() }
+			if (y === 0) { vy = LEAP; jumpBuffer = 0; game.onjump?.() }
+			else jumpBuffer = .15
 		},
+		duck(down: boolean) { fastFall = down },
 		start() {
-			game.mode = "play"; game.score = 0; y = 0; vy = LEAP * .8; gap = 1.6; crash = 0
+			game.mode = "play"; game.score = 0; y = 0; vy = LEAP; gap = 1.55; crash = 0; jumpBuffer = 0; fastFall = false
 			for (const c of cacti) { c.live = false; c.mesh.visible = false }
 			game.onjump?.()
 		},
-		leave() { if (game.mode !== "demo") { game.best = Math.max(game.best, Math.floor(game.score)); game.mode = "demo" } },
+		leave() { fastFall = false; if (game.mode !== "demo") { game.best = Math.max(game.best, Math.floor(game.score)); game.mode = "demo" } },
 		update(dt: number) {
 			const running = game.mode !== "over"
 			crash += dt
+			if (jumpBuffer > 0) jumpBuffer = Math.max(0, jumpBuffer - dt)
 			const pace = game.mode === "play" ? Math.min(27, 15 + game.score * .016) : 13
 			game.speed = running ? pace : 0
 			if (running) {
@@ -141,29 +147,36 @@ export function ridge() {
 					c.mesh.position.set(.1, 0, c.z - c.wide / 2)
 					if (c.z < -44) c.live = c.mesh.visible = false
 					const ahead = c.z - START
-					if (game.mode === "demo" && y === 0 && ahead > 0 && ahead < pace * .27) vy = LEAP
-					if (game.mode === "play" && Math.abs(ahead) < c.wide * .3 + .95 && y < c.tall * .72) {
-						game.mode = "over"; crash = 0
+					if (game.mode === "demo" && y === 0 && ahead > 0 && ahead < pace * .3) vy = LEAP
+					if (game.mode === "play" && Math.abs(ahead) < c.wide * .26 + .82 && y < c.tall * .64) {
+						game.mode = "over"; crash = 0; jumpBuffer = 0; fastFall = false
 						game.best = Math.max(game.best, Math.floor(game.score))
 						game.oncrash?.()
 					}
 				}
-				vy += GRAVITY * dt
+				vy += GRAVITY * (fastFall && y > 0 ? 2.1 : 1) * dt
 				const before = y
 				y = Math.max(0, y + vy * dt)
-				if (y === 0) { if (before > 0) squash = 1; vy = 0 }
+				if (y === 0) {
+					if (before > 0) squash = 1
+					vy = 0
+					if (jumpBuffer > 0 && game.mode === "play") {
+						vy = LEAP; jumpBuffer = 0; squash = 0; game.onjump?.()
+					}
+				}
 			}
 			squash = Math.max(0, squash - dt * 7)
 			dino.geometry = !running || y > 0 ? frames.idle : Math.floor(ticks * .62) % 2 ? frames.run1 : frames.run2
 			body.position.set(0, y, START)
 			body.scale.set(1 + squash * .1, 1 - squash * .13, 1 + squash * .1)
 			body.rotation.z = running ? 0 : .1
-			bits.forEach((b, i) => {
+			for (let i = 0; i < bits.length; i++) {
+				const b = bits[i]
 				b.z -= game.speed * dt
 				if (b.z < -46) b.z += 92
 				p.set(b.x, b.s * .3, b.z); s.set(b.s * 1.3, b.s, b.s * 1.6)
-				pebble.setMatrixAt(i, m.compose(p, q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), b.y * 6), s))
-			})
+				pebble.setMatrixAt(i, m.compose(p, q.setFromAxisAngle(UP, b.y * 6), s))
+			}
 			pebble.instanceMatrix.needsUpdate = true
 		},
 	}

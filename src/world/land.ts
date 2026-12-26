@@ -12,86 +12,190 @@ export const PLACES = {
 	camp: { x: 52, z: -44 },
 }
 const LAKE = { x: -10, z: -92, rx: 82, rz: 58 }
-
-const flat = (h: number, x: number, z: number, cx: number, cz: number, inner: number, outer: number, to: number) =>
-	lerp(to, h, smooth(inner, outer, Math.hypot(x - cx, z - cz)))
+const INV_LAKE_RX = 1 / LAKE.rx
+const INV_LAKE_RZ = 1 / LAKE.rz
 
 export function height(x: number, z: number) {
-	const shore = Math.hypot((x - LAKE.x) / LAKE.rx, (z - LAKE.z) / LAKE.rz) + (fbm(x * .03 + 4, z * .03, 3) - .5) * .5
-	const far = Math.hypot(x - 6, (z + 50) * 1.06)
+	const lx = (x - LAKE.x) * INV_LAKE_RX, lz = (z - LAKE.z) * INV_LAKE_RZ
+	const shore = Math.sqrt(lx * lx + lz * lz) + (fbm(x * .03 + 4, z * .03, 3) - .5) * .5
 	let h = 2.4 + fbm(x * .017, z * .017, 4) * 11
 	h = lerp(1.1, h, smooth(1.02, 1.75, shore))
 	h = lerp(-5, h, smooth(.72, 1.06, shore))
 
 	// The mountains that close the valley.
-	const wall = smooth(150, 330, far)
-	if (wall > 0) {
-		const crag = 1 - Math.abs(fbm(x * .0085 + 3, z * .0085 + 8, 5) * 2 - 1)
-		h += wall * (3 + crag ** 3 * 30 + fbm(x * .035, z * .035, 4) * 9)
+	const fx = x - 6, fz = (z + 50) * 1.06
+	const far2 = fx * fx + fz * fz
+	if (far2 > 22500) {
+		const wall = smooth(150, 330, Math.sqrt(far2))
+		if (wall > 0) {
+			const crag = 1 - Math.abs(fbm(x * .0085 + 3, z * .0085 + 8, 5) * 2 - 1)
+			h += wall * (3 + crag * crag * crag * 30 + fbm(x * .035, z * .035, 4) * 9)
+		}
 	}
 
 	// The hill with the oak. A long shoulder runs down to the water.
-	const { hill: top } = PLACES
-	const hill = 1 - smooth(6.5, 40, Math.hypot((x - top.x) * (x < top.x ? .92 : .6), z < top.z ? (z - top.z) * 1.55 : (z - top.z) * .46))
-	h = lerp(h, 9.4 + (fbm(x * .11, z * .11, 2) - .5) * .9, hill)
+	const { hill: top, mill, light, works, ridge, camp } = PLACES
+	const hx = (x - top.x) * (x < top.x ? .92 : .6)
+	const hz = (z - top.z) * (z < top.z ? 1.55 : .46)
+	const hd2 = hx * hx + hz * hz
+	if (hd2 < 1600) {
+		const hill = 1 - smooth(6.5, 40, Math.sqrt(hd2))
+		h = lerp(h, 9.4 + (fbm(x * .11, z * .11, 2) - .5) * .9, hill)
+	}
 
-	const { mill, light, works, ridge, camp } = PLACES
-	h = flat(h, x, z, mill.x, mill.z, 14, 38, 3.4 + (noise(x * .2, z * .2) - .5) * .4)
-	h = flat(h, x, z, light.x, light.z, 4.5, 11, 1.7)
-	h = flat(h, x, z, camp.x, camp.z, 7, 22, 2.1)
+	let dx = x - mill.x, dz = z - mill.z, d2 = dx * dx + dz * dz
+	if (d2 < 1444) h = lerp(3.4 + (noise(x * .2, z * .2) - .5) * .4, h, smooth(14, 38, Math.sqrt(d2)))
+
+	dx = x - light.x; dz = z - light.z; d2 = dx * dx + dz * dz
+	if (d2 < 121) h = lerp(1.7, h, smooth(4.5, 11, Math.sqrt(d2)))
+
+	dx = x - camp.x; dz = z - camp.z; d2 = dx * dx + dz * dz
+	if (d2 < 484) h = lerp(2.1, h, smooth(7, 22, Math.sqrt(d2)))
 
 	// A shelf for the tanks, with the mill race below it.
-	const back = 1 - smooth(works.z - 6, works.z - 2.2, z)
-	h = flat(h, x, z, works.x, works.z, 19, 40, lerp(3, 11, back))
+	dx = x - works.x; dz = z - works.z; d2 = dx * dx + dz * dz
+	if (d2 < 1600) {
+		const back = 1 - smooth(works.z - 6, works.z - 2.2, z)
+		h = lerp(lerp(3, 11, back), h, smooth(19, 40, Math.sqrt(d2)))
+	}
 
 	// The ridge is long and thin. Its crest is level so a dinosaur can run it.
-	const along = 1 - smooth(46, 82, Math.abs(z - ridge.z))
-	const across = 1 - smooth(1.6, 27, Math.abs(x - ridge.x - (noise(z * .04, 3) - .5) * 1.2))
-	h = lerp(h, 21, along * across * across)
+	const rdz = Math.abs(z - ridge.z)
+	if (rdz < 82) {
+		const rdxApprox = Math.abs(x - ridge.x)
+		if (rdxApprox < 28) {
+			const along = 1 - smooth(46, 82, rdz)
+			const across = 1 - smooth(1.6, 27, Math.abs(x - ridge.x - (noise(z * .04, 3) - .5) * 1.2))
+			h = lerp(h, 21, along * across * across)
+		}
+	}
 	return h
 }
 
-/** Trodden path: hill to shore, village and camp. */
-function path(x: number, z: number) {
+// Precomputed trail segments: [ax, az, dx, dz, invLenSq]
+const TRAIL_SEGS = (() => {
 	const trail = [[-3, 12], [-5.5, 3], [-8, -8], [-4, -22], [3, -36], [18, -44], [40, -47], [52, -44], [74, -58], [90, -78], [94, -90]]
 	const west = [[-4, -22], [-34, -34], [-66, -46], [-88, -70], [-98, -104], [-84, -136], [-64, -146]]
-	let best = 1e9
+	const out: number[] = []
 	for (const line of [trail, west]) for (let i = 1; i < line.length; i++) {
 		const [ax, az] = line[i - 1], [bx, bz] = line[i]
 		const dx = bx - ax, dz = bz - az
-		const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)))
-		best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t))
+		out.push(ax, az, dx, dz, 1 / (dx * dx + dz * dz))
 	}
-	return best + (noise(x * .6, z * .6) - .5) * 1.1
+	return new Float32Array(out)
+})()
+const TRAIL_SEG_LEN = TRAIL_SEGS.length
+
+/** Trodden path: hill to shore, village and camp. */
+function path(x: number, z: number) {
+	// Tight AABB check around both trails (+2.5m margin) skips ~75% of the map.
+	if (x < -100.5 || x > 96.5 || z < -148.5 || z > 14.5) return 10
+	let bestSq = 1e9
+	const segs = TRAIL_SEGS
+	for (let i = 0; i < TRAIL_SEG_LEN; i += 5) {
+		const ax = segs[i], az = segs[i + 1], dx = segs[i + 2], dz = segs[i + 3], inv = segs[i + 4]
+		const rx = x - ax, rz = z - az
+		let t = (rx * dx + rz * dz) * inv
+		if (t < 0) t = 0
+		else if (t > 1) t = 1
+		const px = rx - dx * t, pz = rz - dz * t
+		const d2 = px * px + pz * pz
+		if (d2 < bestSq) bestSq = d2
+	}
+	// If farther than 1.75m, even with noise (-0.55) it stays above 1.15 -> dirt = 0.
+	if (bestSq > 3.1) return 10
+	return Math.sqrt(bestSq) + (noise(x * .6, z * .6) - .5) * 1.1
 }
 
-const SIZE = 640
+const SIZE = 384
+const HALF_F32 = new Float32Array(1)
+const HALF_U32 = new Uint32Array(HALF_F32.buffer)
+
+/** Fast IEEE-754 float32 -> float16 conversion without per-call DataView/clamp overhead. */
+function toHalf(val: number) {
+	HALF_F32[0] = val
+	const x = HALF_U32[0]
+	const sign = (x >>> 16) & 0x8000
+	const exp = ((x >>> 23) & 0xff) - 112
+	let mant = x & 0x007fffff
+	if (exp <= 0) {
+		if (exp < -10) return sign
+		mant = (mant | 0x00800000) >>> (1 - exp)
+		return sign | ((mant + 0x00001000) >>> 13)
+	}
+	if (exp >= 31) return sign | 0x7bff
+	return sign | (exp << 10) | ((mant + 0x00001000) >>> 13)
+}
+
+/** Cached height field built by groundTexture(), reused by terrain() and tree scatter(). */
+let cachedHeights: Float32Array | null = null
+
+export function sampleHeight(x: number, z: number) {
+	if (!cachedHeights) return height(x, z)
+	const fx = (x / GROUND + .5) * SIZE - .5
+	const fz = (z / GROUND + .5) * SIZE - .5
+	if (fx < 0 || fx >= SIZE - 1 || fz < 0 || fz >= SIZE - 1) return height(x, z)
+	const ix = fx | 0, iz = fz | 0
+	const tx = fx - ix, tz = fz - iz
+	const row0 = iz * SIZE + ix
+	const row1 = row0 + SIZE
+	const a = cachedHeights[row0], b = cachedHeights[row0 + 1]
+	const c = cachedHeights[row1], d = cachedHeights[row1 + 1]
+	const top = a + (b - a) * tx
+	return top + (c + (d - c) * tx - top) * tz
+}
 
 /** r height, g grass density, b dirt, a color drift. Read by terrain, grass and water. */
 export function groundTexture() {
-	const data = new Float32Array(SIZE * SIZE * 4)
-	const at = (i: number) => ((i + .5) / SIZE - .5) * GROUND
-	for (let j = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) {
-		const x = at(i), z = at(j), k = (j * SIZE + i) * 4
-		const h = height(x, z)
-		const crest = (1 - smooth(1.6, 3.4, Math.abs(x - PLACES.ridge.x))) * (1 - smooth(48, 60, Math.abs(z - PLACES.ridge.z)))
-		const dirt = Math.max(crest, 1 - smooth(.55, 1.15, path(x, z)))
-		data[k] = h
-		// Trim the lawn where someone is sitting, so the grass never hides them.
-		const mown = Math.min(1, smooth(.7, 2.3, Math.hypot(x - 4.1, z + .1)) + .12, smooth(.3, 1.1, Math.hypot(x - 1.9, z - .6)) + .14)
-		data[k + 1] = smooth(.35, 1.2, h) * (1 - dirt) * mown
-		data[k + 2] = dirt
-		data[k + 3] = fbm(x * .055 + 40, z * .055, 3)
+	const total = SIZE * SIZE
+	const data = new Float32Array(total * 4)
+	const heights = new Float32Array(total)
+	const step = GROUND / SIZE
+	const origin = -GROUND * .5 + step * .5
+	const rx = PLACES.ridge.x, rz = PLACES.ridge.z
+	for (let j = 0; j < SIZE; j++) {
+		const z = origin + j * step
+		const rowOff = j * SIZE
+		const crestZ = 1 - smooth(48, 60, Math.abs(z - rz))
+		const zHill1 = z + .1, zHill2 = z - .6
+		const nearSitZ = Math.abs(z) < 3
+		for (let i = 0; i < SIZE; i++) {
+			const x = origin + i * step
+			const idx = rowOff + i
+			const k = idx << 2
+			const h = height(x, z)
+			heights[idx] = h
+			const crest = crestZ > 0 ? (1 - smooth(1.6, 3.4, Math.abs(x - rx))) * crestZ : 0
+			const pDist = path(x, z)
+			const dirt = Math.max(crest, pDist < 1.15 ? 1 - smooth(.55, 1.15, pDist) : 0)
+			let mown = 1
+			if (nearSitZ && x > 0 && x < 7) {
+				const dx1 = x - 4.1, dx2 = x - 1.9
+				mown = Math.min(1, smooth(.7, 2.3, Math.sqrt(dx1 * dx1 + zHill1 * zHill1)) + .12, smooth(.3, 1.1, Math.sqrt(dx2 * dx2 + zHill2 * zHill2)) + .14)
+			}
+			data[k] = h
+			data[k + 1] = h > .35 ? smooth(.35, 1.2, h) * (1 - dirt) * mown : 0
+			data[k + 2] = dirt
+			data[k + 3] = fbm(x * .055 + 40, z * .055, 3)
+		}
 	}
+	cachedHeights = heights
 	// Thin the grass on slopes too steep to hold it.
-	const unit = GROUND / SIZE
-	for (let j = 1; j < SIZE - 1; j++) for (let i = 1; i < SIZE - 1; i++) {
-		const k = (j * SIZE + i) * 4
-		const slope = Math.hypot(data[k + 4] - data[k - 4], data[k + SIZE * 4] - data[k - SIZE * 4]) / (2 * unit)
-		data[k + 1] *= 1 - smooth(.75, 1.15, slope)
+	const invTwoUnit = 1 / (2 * step)
+	for (let j = 1; j < SIZE - 1; j++) {
+		const row = j * SIZE
+		for (let i = 1; i < SIZE - 1; i++) {
+			const idx = row + i
+			const k = idx << 2
+			if (data[k + 1] === 0) continue
+			const gx = (heights[idx + 1] - heights[idx - 1]) * invTwoUnit
+			const gz = (heights[idx + SIZE] - heights[idx - SIZE]) * invTwoUnit
+			const s2 = gx * gx + gz * gz
+			if (s2 > .5625) data[k + 1] *= 1 - smooth(.75, 1.15, Math.sqrt(s2))
+		}
 	}
 	const half = new Uint16Array(data.length)
-	for (let i = 0; i < data.length; i++) half[i] = THREE.DataUtils.toHalfFloat(data[i])
+	for (let i = 0; i < data.length; i++) half[i] = toHalf(data[i])
 	const texture = new THREE.DataTexture(half, SIZE, SIZE, THREE.RGBAFormat, THREE.HalfFloatType)
 	texture.minFilter = texture.magFilter = THREE.LinearFilter
 	texture.needsUpdate = true
@@ -100,30 +204,58 @@ export function groundTexture() {
 
 /** Tileable value noise. r broad, g cloud shadows, b fine, a white. */
 export function noiseTexture() {
-	const n = 256, data = new Uint8Array(n * n * 4)
+	const n = 256, mask = n - 1
+	const data = new Uint8Array(n * n * 4)
 	const next = random(5)
-	const grid = Float32Array.from({ length: n * n }, next)
-	const tile = (x: number, y: number, period: number, salt: number) => {
-		const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy
-		const g = (a: number, b: number) => grid[(((b % period) + salt) % n) * n + (((a % period) + salt * 3) % n)]
-		const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy)
-		return lerp(lerp(g(ix, iy), g(ix + 1, iy), u), lerp(g(ix, iy + 1), g(ix + 1, iy + 1), u), v)
-	}
-	const octaves = (x: number, y: number, period: number, salt: number, count: number) => {
-		let sum = 0, amp = .5, total = 0
-		for (let i = 0; i < count; i++) {
-			sum += tile(x / n * period, y / n * period, period, salt + i * 11) * amp
+	const grid = new Float32Array(n * n)
+	for (let i = 0; i < n * n; i++) grid[i] = next()
+
+	// Helper writing one fBm channel directly without inner closures
+	const writeChannel = (channel: number, basePeriod: number, baseSalt: number, count: number) => {
+		const invN = 1 / n
+		const acc = new Float32Array(n * n)
+		let amp = .5, total = 0, period = basePeriod
+		for (let o = 0; o < count; o++) {
+			const saltY = baseSalt + o * 11
+			const saltX = saltY * 3
+			const scale = period * invN
+			// Precompute x-table for this octave
+			const ix0 = new Int32Array(n), ix1 = new Int32Array(n), ux = new Float32Array(n)
+			for (let x = 0; x < n; x++) {
+				const sx = x * scale
+				const ix = sx | 0
+				const fx = sx - ix
+				ux[x] = fx * fx * (3 - 2 * fx)
+				ix0[x] = ((ix % period) + saltX) & mask
+				ix1[x] = (((ix + 1) % period) + saltX) & mask
+			}
+			for (let y = 0; y < n; y++) {
+				const sy = y * scale
+				const iy = sy | 0
+				const fy = sy - iy
+				const v = fy * fy * (3 - 2 * fy)
+				const r0 = (((iy % period) + saltY) & mask) << 8
+				const r1 = ((((iy + 1) % period) + saltY) & mask) << 8
+				const outRow = y << 8
+				for (let x = 0; x < n; x++) {
+					const x0 = ix0[x], x1 = ix1[x], u = ux[x]
+					const a = grid[r0 | x0], b = grid[r0 | x1]
+					const c = grid[r1 | x0], d = grid[r1 | x1]
+					const top = a + (b - a) * u
+					acc[outRow | x] += (top + (c + (d - c) * u - top) * v) * amp
+				}
+			}
 			total += amp; period *= 2; amp *= .5
 		}
-		return sum / total
+		const norm = 255 / total
+		for (let i = 0; i < n * n; i++) data[(i << 2) + channel] = acc[i] * norm
 	}
-	for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-		const k = (y * n + x) * 4
-		data[k] = octaves(x, y, 4, 1, 4) * 255
-		data[k + 1] = octaves(x, y, 6, 60, 5) * 255
-		data[k + 2] = octaves(x, y, 24, 120, 3) * 255
-		data[k + 3] = grid[y * n + x] * 255
-	}
+
+	writeChannel(0, 4, 1, 4)
+	writeChannel(1, 6, 60, 5)
+	writeChannel(2, 24, 120, 3)
+	for (let i = 0; i < n * n; i++) data[(i << 2) + 3] = grid[i] * 255
+
 	const texture = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.UnsignedByteType)
 	texture.wrapS = texture.wrapT = THREE.RepeatWrapping
 	texture.minFilter = texture.magFilter = THREE.LinearFilter
@@ -157,14 +289,34 @@ float meadowLevel(vec3 w, vec3 n, float drift) {
 `
 
 export function terrain() {
-	const segments = 300
-	const geometry = new THREE.PlaneGeometry(GROUND * .985, GROUND * .985, segments, segments)
+	const segments = 240
+	const span = GROUND * .985
+	const geometry = new THREE.PlaneGeometry(span, span, segments, segments)
 	geometry.rotateX(-Math.PI / 2)
-	const position = geometry.attributes.position
-	for (let i = 0; i < position.count; i++) position.setY(i, height(position.getX(i), position.getZ(i)))
-	geometry.computeVertexNormals()
+	const arr = geometry.attributes.position.array as Float32Array
+	const norm = geometry.attributes.normal.array as Float32Array
+	const cols = segments + 1
+	for (let i = 0; i < arr.length; i += 3) arr[i + 1] = sampleHeight(arr[i], arr[i + 2])
+	// Fast analytic grid normals directly from height grid (avoids Three.js's 115k-tri JS normal pass).
+	for (let j = 0; j < cols; j++) {
+		const jU = j > 0 ? j - 1 : 0, jD = j < segments ? j + 1 : segments
+		const row = j * cols, rowU = jU * cols, rowD = jD * cols
+		const dz = (jD - jU) * (span / segments)
+		for (let i = 0; i < cols; i++) {
+			const iL = i > 0 ? i - 1 : 0, iR = i < segments ? i + 1 : segments
+			const dx = (iR - iL) * (span / segments)
+			const hL = arr[(row + iL) * 3 + 1], hR = arr[(row + iR) * 3 + 1]
+			const hU = arr[(rowU + i) * 3 + 1], hD = arr[(rowD + i) * 3 + 1]
+			const nx = (hL - hR) / dx, ny = 1, nz = (hU - hD) / dz
+			const inv = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz)
+			const k = (row + i) * 3
+			norm[k] = nx * inv; norm[k + 1] = ny * inv; norm[k + 2] = nz * inv
+		}
+	}
+	geometry.attributes.normal.needsUpdate = true
 	const material = ink({
 		cast: false,
+		clip: true,
 		tools: meadow,
 		frag: /* glsl */ `
 		vec4 g = ground(vW.xz);
@@ -191,23 +343,39 @@ export function terrain() {
 /** The outer range. A ring of ridges beyond the detailed ground. */
 export function range() {
 	const rings = 26, spokes = 260
-	const positions: number[] = [], index: number[] = []
-	for (let r = 0; r <= rings; r++) for (let s = 0; s <= spokes; s++) {
+	const vertCount = (rings + 1) * (spokes + 1)
+	const positions = new Float32Array(vertCount * 3)
+	const index = new Uint16Array(rings * spokes * 6)
+	const cosTable = new Float32Array(spokes + 1)
+	const sinTable = new Float32Array(spokes + 1)
+	for (let s = 0; s <= spokes; s++) {
 		const angle = s / spokes * Math.PI * 2
+		cosTable[s] = Math.cos(angle)
+		sinTable[s] = Math.sin(angle)
+	}
+	let p = 0
+	for (let r = 0; r <= rings; r++) {
 		const t = r / rings
 		const radius = 210 + t * t * 760
-		const x = Math.cos(angle) * radius, z = Math.sin(angle) * radius
-		const crag = 1 - Math.abs(fbm(x * .0052 + 11, z * .0052 + 5, 5) * 2 - 1)
-		const base = r < 3 ? Math.min(height(x, z), 60) - 7 : 0
-		positions.push(x, Math.max(base, -16 + t * 26 + crag ** 3 * (20 + t * 138) + fbm(x * .02, z * .02, 3) * 16) * (r === 0 ? .4 : 1), z)
+		const rScale = r === 0 ? .4 : 1
+		for (let s = 0; s <= spokes; s++) {
+			const x = cosTable[s] * radius, z = sinTable[s] * radius
+			const crag = 1 - Math.abs(fbm(x * .0052 + 11, z * .0052 + 5, 5) * 2 - 1)
+			const base = r < 3 ? Math.min(sampleHeight(x, z), 60) - 7 : 0
+			positions[p++] = x
+			positions[p++] = Math.max(base, -16 + t * 26 + crag * crag * crag * (20 + t * 138) + fbm(x * .02, z * .02, 3) * 16) * rScale
+			positions[p++] = z
+		}
 	}
+	let idx = 0
 	for (let r = 0; r < rings; r++) for (let s = 0; s < spokes; s++) {
 		const a = r * (spokes + 1) + s, b = a + spokes + 1
-		index.push(a, a + 1, b, b, a + 1, b + 1)
+		index[idx++] = a; index[idx++] = a + 1; index[idx++] = b
+		index[idx++] = b; index[idx++] = a + 1; index[idx++] = b + 1
 	}
 	const geometry = new THREE.BufferGeometry()
-	geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
-	geometry.setIndex(index)
+	geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3))
+	geometry.setIndex(new THREE.BufferAttribute(index, 1))
 	geometry.computeVertexNormals()
 	return new THREE.Mesh(geometry, ink({
 		cast: false,
@@ -257,10 +425,13 @@ export function lake() {
 		float chop = (a + b) - 1.;
 		float ring = 0.;
 		for (int i = 0; i < ${RIPPLES}; i++) {
+			float w_ = uRipple[i].w;
+			if (w_ <= 0.) continue;
 			float age = uTime - uRipple[i].z;
+			if (age > 12.) continue;
 			float d = length(vW.xz - uRipple[i].xy);
 			float front = age * 7.;
-			ring += sin((d - front) * 1.7) * smoothstep(5., 0., abs(d - front)) * exp(-age * .55) * uRipple[i].w;
+			ring += sin((d - front) * 1.7) * smoothstep(5., 0., abs(d - front)) * exp(-age * .55) * w_;
 		}
 		// The voice travels outwards. Distance from the tower looks up the past.
 		float reach = length(vW.xz - uTower) - 6.;
@@ -297,6 +468,7 @@ export const focus = field.uFocus.value
 /**
  * A lawn that never runs out. Tufts live on a wrapped square around the camera
  * and read the ground texture to find their height, so nothing is stored per place.
+ * Shares one compiled shader program across near and far lawns via uField.
  */
 export function grass({ count, size, tall, wide, blades, from }: Field, seed: number) {
 	const next = random(seed)
@@ -312,38 +484,49 @@ export function grass({ count, size, tall, wide, blades, from }: Field, seed: nu
 	geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2))
 	const seeds = new Float32Array(count * 4)
 	const side = Math.ceil(Math.sqrt(count))
+	const invSide = 1 / side
 	for (let i = 0; i < count; i++) {
-		seeds[i * 4] = (i % side + next()) / side
-		seeds[i * 4 + 1] = (Math.floor(i / side) + next()) / side
-		seeds[i * 4 + 2] = next()
-		seeds[i * 4 + 3] = next()
+		const k = i << 2
+		seeds[k] = (i % side + next()) * invSide
+		seeds[k + 1] = ((i / side | 0) + next()) * invSide
+		seeds[k + 2] = next()
+		seeds[k + 3] = next()
 	}
 	geometry.setAttribute("seed", new THREE.InstancedBufferAttribute(seeds, 4))
 	geometry.instanceCount = count
 	const mesh = new THREE.Mesh(geometry, ink({
 		cast: false,
 		side: THREE.DoubleSide,
-		uniforms: field,
+		uniforms: { ...field, uField: { value: new THREE.Vector4(size, tall, wide, from) } },
 		tools: meadow,
 		head: `uniform vec2 uFocus;
+		uniform vec4 uField;
 		attribute vec4 seed;
 		varying vec3 vRoot; varying vec3 vSoil; varying vec2 vMix;`,
 		vert: /* glsl */ `
-		float S = ${size.toFixed(1)};
+		float S = uField.x;
 		vec2 at = mod(seed.xy * S - uFocus, S) + uFocus - S * .5;
+		float rad = length(at - uFocus);
+		if (rad >= S * .5) { gl_Position = vec4(2., 2., 2., 1.); return; }
 		vec4 g = ground(at);
-		float gap = distance(vec3(at.x, uEye.y, at.y), uEye);
-		float edge = (1. - smoothstep(S * .36, S * .5, length(at - uFocus))) * smoothstep(${from.toFixed(1)}, ${(from * 1.5 + 1).toFixed(1)}, gap);
-		float keep = step(.05, g.g) * step(seed.z * .5, g.g) * edge * (.35 + .65 * g.g);
-		float e = 1.1;
-		vSoil = normalize(vec3(ground(at - vec2(e, 0)).r - ground(at + vec2(e, 0)).r, 2. * e, ground(at - vec2(0, e)).r - ground(at + vec2(0, e)).r));
+		if (g.g <= .05 || seed.z * .5 >= g.g) { gl_Position = vec4(2., 2., 2., 1.); return; }
 		vRoot = vec3(at.x, g.r, at.y);
-		float tall = ${tall.toFixed(2)} * (.55 + seed.w * .75) * (.55 + g.a * .95) * keep * uGrow;
+		vec4 rootClip = projectionMatrix * viewMatrix * vec4(vRoot, 1.);
+		float cw = rootClip.w;
+		if (cw <= 0. || abs(rootClip.x) > cw * 1.18 || rootClip.y < -cw * 1.25 || rootClip.y > cw * 1.15) {
+			gl_Position = vec4(2., 2., 2., 1.); return;
+		}
+		float gap = distance(vec3(at.x, uEye.y, at.y), uEye);
+		float edge = (1. - smoothstep(S * .36, S * .5, rad)) * smoothstep(uField.w, uField.w * 1.5 + 1., gap);
+		float keep = edge * (.35 + .65 * g.g);
+		float e = 1.1;
+		vSoil = normalize(vec3(g.r - ground(at + vec2(e, 0)).r, e, g.r - ground(at + vec2(0, e)).r));
+		float tall = uField.y * (.55 + seed.w * .75) * (.55 + g.a * .95) * keep * uGrow;
 		vec2 blow = wind(vRoot);
 		vec2 away = at - uBrush.xz;
 		float push = uBrush.w * smoothstep(2.6, .2, length(away));
 		blow = blow * .55 + normalize(away + .001) * push * 1.5;
-		w = vec4(vRoot + uRight * p.x * ${wide.toFixed(3)} * keep * (.8 + seed.z * .5), 1.);
+		w = vec4(vRoot + uRight * p.x * uField.z * keep * (.8 + seed.z * .5), 1.);
 		w.y += p.y * tall * (1. - push * .55) - .03;
 		w.xz += blow * p.y * p.y * tall;
 		n = vSoil;
@@ -365,7 +548,8 @@ export function flowers(count: number, size: number) {
 	const positions: number[] = []
 	for (let i = 0; i < quad.length; i += 2) positions.push(quad[i], quad[i + 1], 0)
 	geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
-	const seeds = Float32Array.from({ length: count * 4 }, next)
+	const seeds = new Float32Array(count * 4)
+	for (let i = 0; i < seeds.length; i++) seeds[i] = next()
 	geometry.setAttribute("seed", new THREE.InstancedBufferAttribute(seeds, 4))
 	geometry.instanceCount = count
 	const mesh = new THREE.Mesh(geometry, ink({
@@ -378,10 +562,18 @@ export function flowers(count: number, size: number) {
 		vert: /* glsl */ `
 		float S = ${size.toFixed(1)};
 		vec2 at = mod(seed.xy * S - uFocus, S) + uFocus - S * .5;
+		float rad = length(at - uFocus);
+		if (rad >= S * .5) { gl_Position = vec4(2., 2., 2., 1.); return; }
 		vec4 g = ground(at);
-		float patchy = texture(uNoise, at * .031).r;
-		float keep = step(.55, g.g) * step(seed.z, smoothstep(.44, .74, patchy) * .85) * (1. - smoothstep(S * .36, S * .5, length(at - uFocus))) * uGrow * smoothstep(5., 8., distance(at, uEye.xz));
+		if (g.g < .55) { gl_Position = vec4(2., 2., 2., 1.); return; }
 		vec3 root = vec3(at.x, g.r, at.y);
+		vec4 rootClip = projectionMatrix * viewMatrix * vec4(root, 1.);
+		if (rootClip.w <= 0. || abs(rootClip.x) > rootClip.w * 1.15 || abs(rootClip.y) > rootClip.w * 1.2) {
+			gl_Position = vec4(2., 2., 2., 1.); return;
+		}
+		float patchy = texture(uNoise, at * .031).r;
+		float keep = step(seed.z, smoothstep(.44, .74, patchy) * .85) * (1. - smoothstep(S * .36, S * .5, rad)) * uGrow * smoothstep(5., 8., distance(at, uEye.xz));
+		if (keep <= .001) { gl_Position = vec4(2., 2., 2., 1.); return; }
 		float stem = .16 + seed.w * .26;
 		vec2 away = at - uBrush.xz;
 		vec2 blow = wind(root) * .3 + normalize(away + .001) * uBrush.w * smoothstep(2.6, .2, length(away)) * .5;

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react"
-import type { Vector3 } from "three"
 import { Sound } from "./audio"
-import type { World } from "./world"
+import type { Point3, World } from "./world"
 
 /** The bridge between the page and the valley. React only hears about whole chapters. */
 type State = { world: World | null; status: "loading" | "ready" | "flat"; chapter: number }
@@ -35,16 +34,16 @@ export const setTraveller = (go: typeof traveller) => { traveller = go }
 export const travel = (chapter: number) => traveller(chapter)
 
 /** Keeps an element on top of a point in the valley. */
-export function usePin<T extends HTMLElement>(point: (world: World) => Vector3) {
+export function usePin<T extends HTMLElement>(chapter: number, point: (world: World) => Point3) {
 	const ref = useRef<T>(null)
 	const where = useRef(point)
 	where.current = point
 	const { world } = useValley()
 	useEffect(() => {
 		if (!world || !ref.current) return
-		const anchor = { el: ref.current as HTMLElement, point: () => where.current(world) }
+		const anchor = { el: ref.current as HTMLElement, chapter, point: () => where.current(world) }
 		world.anchors.push(anchor)
 		return () => { world.anchors.splice(world.anchors.indexOf(anchor), 1) }
-	}, [world])
+	}, [world, chapter])
 	return ref
 }

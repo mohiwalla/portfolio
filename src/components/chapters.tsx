@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Check, Copy, Mic } from "lucide-react"
-import * as THREE from "three"
 import { Button } from "@ui-sdk/react/button"
 import type { Daylight } from "@/hooks/use-daylight"
 import { bus } from "@/lib/bus"
@@ -8,9 +7,8 @@ import { decillion, email, officialName } from "@/lib/config"
 import { sound, travel, usePin, useValley } from "@/world/link"
 import SocialLinks from "./social-links"
 
-const here = new THREE.Vector3()
-/** Clear of the sails, over the roofs. */
-const beside = new THREE.Vector3(14, 8.6, 0)
+const here = { x: 0, y: 0, z: 0 }
+const at = (x: number, y: number, z: number) => { here.x = x; here.y = y; here.z = z; return here }
 
 function Out({ href, children }: { href: string; children: ReactNode }) {
 	return <a className="out" href={href} target="_blank" rel="noopener noreferrer">{children} <ArrowUpRight aria-hidden="true" /></a>
@@ -36,14 +34,27 @@ export function Hill({ daylight }: { daylight: Daylight }) {
 	const drag = useRef<{ y: number; from: number; moved: boolean } | null>(null)
 	const [learned, learn] = useState(false)
 
-	const sun = usePin<HTMLButtonElement>(w => {
+	const sun = usePin<HTMLButtonElement>(0, w => {
 		const up = w.night > .5 ? w.moonward : w.sunward
-		return here.copy(up).multiplyScalar(500).add(w.camera.position)
+		const c = w.camera.position
+		return at(up.x * 500 + c.x, up.y * 500 + c.y, up.z * 500 + c.z)
 	})
-	const catAt = usePin<HTMLDivElement>(w => here.copy(w.cat.root.position).setY(w.cat.root.position.y + .95))
-	const kamalAt = usePin<HTMLDivElement>(w => here.copy(w.kamal.root.position).setY(w.kamal.root.position.y + 1.85))
-	const millAt = usePin<HTMLButtonElement>(w => here.copy(w.mill.root.position).add(beside))
-	const lightAt = usePin<HTMLButtonElement>(w => here.copy(w.light.root.position).setY(w.light.root.position.y + 15.2))
+	const catAt = usePin<HTMLDivElement>(0, w => {
+		const p = w.cat.root.position
+		return at(p.x, p.y + .95, p.z)
+	})
+	const kamalAt = usePin<HTMLDivElement>(0, w => {
+		const p = w.kamal.root.position
+		return at(p.x, p.y + 1.85, p.z)
+	})
+	const millAt = usePin<HTMLButtonElement>(0, w => {
+		const p = w.mill.root.position
+		return at(p.x + 14, p.y + 8.6, p.z)
+	})
+	const lightAt = usePin<HTMLButtonElement>(0, w => {
+		const p = w.light.root.position
+		return at(p.x, p.y + 15.2, p.z)
+	})
 
 	const pet = useCallback(() => {
 		world?.cat.pet()
@@ -235,19 +246,21 @@ export function Lighthouse() {
 }
 
 function Gauge({ index }: { index: number }) {
-	const at = usePin<HTMLDivElement>(w => here.set(w.works.root.position.x - [-10, -1.5, 7][index], w.works.top, w.works.root.position.z - 4.6))
-	const { world } = useValley()
+	const pinRef = usePin<HTMLDivElement>(3, w => at(w.works.root.position.x - [-10, -1.5, 7][index], w.works.top, w.works.root.position.z - 4.6))
+	const { world, chapter } = useValley()
 	const [level, setLevel] = useState([82, 47, 64][index])
 	const [serving, setServing] = useState(index === 0)
 	useEffect(() => {
-		if (!world) return
-		const timer = setInterval(() => {
+		if (!world || chapter !== 3) return
+		const read = () => {
 			setLevel(Math.round(world.works.levels[index].value * 100))
 			setServing(world.works.active === index)
-		}, 160)
+		}
+		read()
+		const timer = setInterval(read, 160)
 		return () => clearInterval(timer)
-	}, [world, index])
-	return <div ref={at} className="gauge" data-serving={serving || undefined}><span>{level}%</span></div>
+	}, [world, chapter, index])
+	return <div ref={pinRef} className="gauge" data-serving={serving || undefined}><span>{level}%</span></div>
 }
 
 export function Works() {
@@ -333,11 +346,21 @@ const QUESTS = [
 ]
 
 function Star({ index, on, pick }: { index: number; on: boolean; pick: (i: number) => void }) {
-	const at = usePin<HTMLButtonElement>(w => here.copy(w.stars.centers[index]))
+	const pinRef = usePin<HTMLButtonElement>(5, w => {
+		const p = w.stars.centers[index]
+		return at(p.x, p.y, p.z)
+	})
 	const { chapter } = useValley()
+	const quest = QUESTS[index]
 	return (
-		<button ref={at} className="star" aria-pressed={on} tabIndex={chapter === 5 ? 0 : -1} onPointerEnter={e => { if (e.pointerType === "mouse") pick(index) }} onFocus={() => pick(index)} onClick={() => pick(index)}>
-			<span>{QUESTS[index].name}</span>
+		<button ref={pinRef} className="star" aria-pressed={on} tabIndex={chapter === 5 ? 0 : -1}
+			onPointerEnter={e => { if (e.pointerType === "mouse") pick(index) }}
+			onFocus={() => pick(index)}
+			onClick={() => {
+				pick(index)
+				window.open(quest.href, "_blank", "noopener,noreferrer")
+			}}>
+			<span>{quest.name}</span>
 		</button>
 	)
 }

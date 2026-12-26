@@ -71,9 +71,11 @@ export const SHOTS: Shot[] = [
 export const LAST = SHOTS.length - 1
 
 const v = (p: V3) => new THREE.Vector3(...p)
+const views = [false, true].map(tall => SHOTS.map(s => (tall ? { ...s, ...s.tall } : s)))
+const lightVecs = SHOTS.map(s => v(s.light))
 const legs = [false, true].map(tall => SHOTS.slice(0, -1).map((shot, i) => {
 	const next = SHOTS[i + 1]
-	const from = tall ? { ...shot, ...shot.tall } : shot, to = tall ? { ...next, ...next.tall } : next
+	const from = views[Number(tall)][i], to = views[Number(tall)][i + 1]
 	const eye = new THREE.CatmullRomCurve3([v(from.eye ?? shot.eye), ...(shot.via ?? []).map(p => v(p.eye)), v(to.eye ?? next.eye)], false, "centripetal")
 	const aim = new THREE.CatmullRomCurve3([v(from.aim ?? shot.aim), ...(shot.via ?? []).map(p => v(p.aim)), v(to.aim ?? next.aim)], false, "centripetal")
 	return { eye, aim }
@@ -92,22 +94,36 @@ export const LEAVE = .24, ARRIVE = .76
 
 const glide = (t: number) => t * t * t * (t * (t * 6 - 15) + 10)
 
+const out: Pose = {
+	eye: new THREE.Vector3(), aim: new THREE.Vector3(), fov: 32, x: 0, y: 0,
+	light: new THREE.Vector3(), day: 8.6, dark: -2.3, mist: [-1, 0, .5],
+	sun: 1, rays: 1, fog: 1, pull: 0,
+}
+
 export function pose(p: number, tall: boolean): Pose {
 	const at = clamp(p, 0, LAST)
 	const i = Math.min(LAST - 1, Math.floor(at)), f = at - i
 	const finale = i === LAST - 1
 	const t = glide(clamp((f - LEAVE) / ((finale ? .56 : ARRIVE) - LEAVE)))
 	const a = SHOTS[i], b = SHOTS[i + 1]
-	const from = tall ? { ...a, ...a.tall } : a, to = tall ? { ...b, ...b.tall } : b
-	const leg = legs[Number(tall)][i]
+	const mode = Number(tall)
+	const from = views[mode][i], to = views[mode][i + 1]
+	const leg = legs[mode][i]
 	const side = t < .5 ? from.mist : to.mist
-	return {
-		eye: leg.eye.getPoint(t), aim: leg.aim.getPoint(t),
-		fov: lerp(from.fov, to.fov, t), x: lerp(from.at[0], to.at[0], t), y: lerp(from.at[1], to.at[1], t),
-		light: v(a.light).lerp(v(b.light), t),
-		day: lerp(a.day, b.day, t), dark: lerp(a.dark, b.dark, t),
-		mist: [side[0], side[1] * smooth(.18, .5, Math.abs(t - .5)), side[2]],
-		sun: lerp(a.sun ?? 1, b.sun ?? 1, t), rays: lerp(a.rays ?? 1, b.rays ?? 1, t), fog: lerp(a.fog ?? 1, b.fog ?? 1, t),
-		pull: finale ? glide(clamp((f - .57) / .39)) : 0,
-	}
+	leg.eye.getPoint(t, out.eye)
+	leg.aim.getPoint(t, out.aim)
+	out.fov = lerp(from.fov, to.fov, t)
+	out.x = lerp(from.at[0], to.at[0], t)
+	out.y = lerp(from.at[1], to.at[1], t)
+	out.light.lerpVectors(lightVecs[i], lightVecs[i + 1], t)
+	out.day = lerp(a.day, b.day, t)
+	out.dark = lerp(a.dark, b.dark, t)
+	out.mist[0] = side[0]
+	out.mist[1] = side[1] * smooth(.18, .5, Math.abs(t - .5))
+	out.mist[2] = side[2]
+	out.sun = lerp(a.sun ?? 1, b.sun ?? 1, t)
+	out.rays = lerp(a.rays ?? 1, b.rays ?? 1, t)
+	out.fog = lerp(a.fog ?? 1, b.fog ?? 1, t)
+	out.pull = finale ? glide(clamp((f - .57) / .39)) : 0
+	return out
 }

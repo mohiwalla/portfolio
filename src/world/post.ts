@@ -51,11 +51,10 @@ void main() {
 	vec4 n = texelFetch(tNormal, p, 0);
 	vec3 col = c.rgb;
 	float glow = c.a;
-	float d = far(p);
+	float rawZ = texelFetch(tDepth, p, 0).r * 2. - 1.;
+	float d = 2. * uNear * uFar / (uFar + uNear - rawZ * (uFar - uNear));
 	float b = bayer(p);
 	bool solid = n.a > .25;
-	vec4 at = uView * vec4(vUv * 2. - 1., texelFetch(tDepth, p, 0).r * 2. - 1., 1.);
-	vec3 world = at.xyz / at.w;
 
 	if (n.a > .75) {
 		vec3 nn = n.xyz * 2. - 1.;
@@ -74,6 +73,8 @@ void main() {
 	}
 
 	if (solid) {
+		vec4 at = uView * vec4(vUv * 2. - 1., rawZ, 1.);
+		vec3 world = at.xyz / at.w;
 		float away = max(0., d - 22.);
 		float low = exp(-max(0., world.y - 3.) * .016);
 		float f = 1. - exp(-pow(away * .0024, .96) * (.62 + low * .5));
@@ -87,12 +88,12 @@ void main() {
 	if (uRays > .01 && uSunAt.z > 0.) {
 		vec2 way = uSunAt.xy - vUv;
 		float open = 0.;
-		for (int i = 0; i < 20; i++) {
-			vec2 s = vUv + way * (float(i) + b) / 20.;
+		for (int i = 0; i < 12; i++) {
+			vec2 s = vUv + way * (float(i) + b) / 12.;
 			vec2 inside = step(vec2(0), s) * step(s, vec2(1));
 			open += (1. - step(.25, texture(tNormal, s).a)) * inside.x * inside.y;
 		}
-		float beam = open / 20. * exp(-length(way * vec2(1.7, 1.)) * 1.9) * uRays;
+		float beam = open / 12. * exp(-length(way * vec2(1.7, 1.)) * 1.9) * uRays;
 		beam = floor(beam * 18. + b) / 18.;
 		col = mix(col, uDisc, beam * (solid ? .42 : .13));
 	}
@@ -140,13 +141,26 @@ uniform sampler2D tMap;
 uniform vec2 uStep;
 uniform float uFirst;
 void main() {
-	vec3 sum = vec3(0);
-	const float w[5] = float[5](.227, .194, .121, .054, .016);
-	for (int i = -4; i <= 4; i++) {
-		vec4 s = texture(tMap, vUv + uStep * float(i));
-		sum += (uFirst > .5 ? s.rgb * s.a : s.rgb) * w[abs(i)];
+	if (uFirst > .5) {
+		vec4 c = texture(tMap, vUv);
+		vec3 sum = c.rgb * c.a * .244;
+		const float w[3] = float[3](.206, .122, .050);
+		for (int i = 1; i <= 3; i++) {
+			vec2 o = uStep * float(i);
+			vec4 a = texture(tMap, vUv + o);
+			vec4 b = texture(tMap, vUv - o);
+			sum += (a.rgb * a.a + b.rgb * b.a) * w[i - 1];
+		}
+		outColor = vec4(sum, 1.);
+	} else {
+		// 5-tap bilinear Gaussian matching the 9-tap kernel on LinearFilter targets.
+		vec3 sum = texture(tMap, vUv).rgb * .227027;
+		vec2 o1 = uStep * 1.384615;
+		vec2 o2 = uStep * 3.230769;
+		sum += (texture(tMap, vUv + o1).rgb + texture(tMap, vUv - o1).rgb) * .316216;
+		sum += (texture(tMap, vUv + o2).rgb + texture(tMap, vUv - o2).rgb) * .070270;
+		outColor = vec4(sum, 1.);
 	}
-	outColor = vec4(sum, 1.);
 }`
 
 export const lens = {

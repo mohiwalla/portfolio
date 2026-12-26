@@ -131,7 +131,7 @@ export function dome() {
 		col = mix(col, uDisc, moonlight * uNight);`,
 	}))
 	mesh.frustumCulled = false
-	mesh.renderOrder = -10
+	mesh.renderOrder = 50
 	return mesh
 }
 
@@ -183,6 +183,7 @@ export function clouds() {
 	const mesh = new THREE.Mesh(geometry, ink({
 		sky: true,
 		side: THREE.DoubleSide,
+		depthWrite: false,
 		uniforms: sky,
 		head: `uniform vec3 uCloud[3], uSky[4], uSun, uMoon, uDisc; uniform float uClear;
 		attribute vec4 puff;
@@ -211,6 +212,6 @@ export function clouds() {
 		col = mix(col, uSky[2], floor(haze * .72 * 9. + bayer(ivec2(gl_FragCoord.xy))) / 9.);`,
 	}))
 	mesh.frustumCulled = false
-	mesh.renderOrder = -9
+	mesh.renderOrder = 51
 	return mesh
 }

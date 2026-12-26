@@ -26,6 +26,8 @@ export const shared = {
 	uGrow: { value: 1 },
 	uLampPos: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4(0, -999, 0, 1)) },
 	uLampCol: { value: Array.from({ length: LAMPS }, () => new THREE.Vector3()) },
+	uLampCount: { value: LAMPS },
+	uShadowSize: { value: 2048 },
 	uBrush: { value: new THREE.Vector4(0, -999, 0, 0) },
 }
 
@@ -35,7 +37,8 @@ export const GROUND = 440
 const common = /* glsl */ `
 precision highp float;
 precision highp int;
-uniform float uTime, uNight, uShadowOn, uClip, uGrow;
+uniform float uTime, uNight, uShadowOn, uClip, uGrow, uShadowSize;
+uniform int uLampCount;
 uniform vec3 uLight, uLit, uShade, uEye, uRight;
 uniform sampler2D uShadow, uNoise, uGround;
 uniform mat4 uShadowMat;
@@ -72,7 +75,7 @@ float sun(vec3 w, vec3 n) {
 	float hit = 0.;
 	for (int i = 0; i < 4; i++) {
 		vec2 o = vec2(i & 1, i >> 1) - .5;
-		hit += step(q.z - .0012, texture(uShadow, q.xy + o / 2048.).r);
+		hit += step(q.z - .0012, texture(uShadow, q.xy + o / uShadowSize).r);
 	}
 	return open * hit * .25;
 }
@@ -82,16 +85,22 @@ float steps(float v, float count) {
 /** Returns light level 0 to 1. Wrap softens foliage and skin. */
 float level(vec3 w, vec3 n, float wrap) {
 	float d = clamp((dot(n, uLight) + wrap) / (1. + wrap), 0., 1.);
-	return .16 + .17 * (n.y * .5 + .5) + d * sun(w, n) * .72;
+	return .16 + .17 * (n.y * .5 + .5) + (d > 0. ? d * sun(w, n) * .72 : 0.);
 }
 vec3 lamps(vec3 w, vec3 n) {
+	if (uLampCount == 0) return vec3(0);
 	vec3 sum = vec3(0);
 	for (int i = 0; i < ${LAMPS}; i++) {
+		if (i >= uLampCount) break;
 		vec3 d = uLampPos[i].xyz - w;
-		float l = length(d);
-		float f = max(0., 1. - l / uLampPos[i].w);
-		sum += uLampCol[i] * f * f * (.35 + .65 * max(0., dot(n, d / max(l, .001))));
+		float r = uLampPos[i].w;
+		float l2 = dot(d, d);
+		if (l2 >= r * r) continue;
+		float l = sqrt(l2);
+		float f = 1. - l / r;
+		sum += uLampCol[i] * (f * f * (.35 + .65 * max(0., dot(n, d / max(l, .001)))));
 	}
+	if (sum.x + sum.y + sum.z <= 0.) return vec3(0);
 	return floor(sum * 9. + .5 + (bayer(ivec2(gl_FragCoord.xy)) - .5) * .22) / 9.;
 }
 vec3 grade(vec3 c, float q, vec3 lamp) {
@@ -123,6 +132,10 @@ type Options = {
 	vert?: string
 	/** Fragment code. Must set col. May set n, glow, and line (0 disables outlines). */
 	frag?: string
+	/** Optional minimal discard-only fragment code for the shadow caster pass (avoids sampling uShadow). */
+	castFrag?: string
+	/** Enable planar reflection clipping (if (vW.y < uClip) discard;). Keep false on meshes above water to preserve Early-Z. */
+	clip?: boolean
 	uniforms?: Uniforms
 	side?: THREE.Side
 	cast?: boolean
@@ -146,6 +159,9 @@ export function ink(options: Options = {}): Ink {
 	void main() {
 		vec3 p = position, n = normal;
 		vUv = uv; vC = tint; vP = position;
+		#ifdef USE_INSTANCING_COLOR
+			vC *= instanceColor;
+		#endif
 		mat4 m = modelMatrix;
 		#ifdef USE_INSTANCING
 			m = modelMatrix * instanceMatrix;
@@ -176,7 +192,7 @@ export function ink(options: Options = {}): Ink {
 		layout(location = 0) out vec4 outColor;
 		layout(location = 1) out vec4 outNormal;
 		void main() {
-			if (vW.y < uClip) discard;
+			${options.clip ? "if (vW.y < uClip) discard;" : ""}
 			vec3 n = normalize(vN);
 			if (!gl_FrontFacing) n = -n;
 			vec3 col = vec3(1);
@@ -191,12 +207,24 @@ export function ink(options: Options = {}): Ink {
 		material.transparent = true
 	}
 	if (options.cast !== false && !options.sky) {
+		const hasDiscard = Boolean(options.castFrag || options.frag?.includes("discard"))
 		material.caster = new THREE.ShaderMaterial({
 			glslVersion: THREE.GLSL3,
 			uniforms,
 			side: THREE.DoubleSide,
+			colorWrite: false,
 			vertexShader: material.vertexShader,
-			fragmentShader: /* glsl */ `
+			fragmentShader: options.castFrag ? /* glsl */ `
+			precision highp float;
+			precision highp int;
+			in vec3 vW, vN, vC, vP;
+			in vec2 vUv;
+			${head}
+			layout(location = 0) out vec4 outColor;
+			void main() {
+				${options.castFrag}
+				outColor = vec4(1);
+			}` : hasDiscard ? /* glsl */ `
 			${common}
 			${lighting}
 			in vec3 vW, vN, vC, vP;
@@ -207,8 +235,11 @@ export function ink(options: Options = {}): Ink {
 			void main() {
 				outColor = vec4(1);
 				vec3 n = vN, col; float glow, line;
-				${options.frag?.includes("discard") ? options.frag : ""}
-			}`,
+				${options.frag}
+			}` : /* glsl */ `
+			precision highp float;
+			layout(location = 0) out vec4 outColor;
+			void main() { outColor = vec4(1); }`,
 		})
 	}
 	return material

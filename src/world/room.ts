@@ -150,9 +150,11 @@ export function room() {
 	const capBases = new THREE.InstancedMesh(unitCube, lit, keyList.length)
 	const capTops = new THREE.InstancedMesh(unitCube, lit, keyList.length)
 	const tmpMat = new THREE.Matrix4(), tmpPos = new THREE.Vector3(), tmpScale = new THREE.Vector3(), tmpQuat = new THREE.Quaternion(), tmpCol = new THREE.Color()
+	// Keys only ever move straight down. They need a rotation nothing else writes to.
+	const upright = new THREE.Quaternion()
 	const writeKey = (k: KeyInfo) => {
-		capBases.setMatrixAt(k.idx, tmpMat.compose(tmpPos.set(k.x, k.y, k.z), tmpQuat, tmpScale.set(k.wide - .035, .15, .225)))
-		capTops.setMatrixAt(k.idx, tmpMat.compose(tmpPos.set(k.x, k.y + .085, k.z - .012), tmpQuat, tmpScale.set(k.wide - .075, .03, .17)))
+		capBases.setMatrixAt(k.idx, tmpMat.compose(tmpPos.set(k.x, k.y, k.z), upright, tmpScale.set(k.wide - .035, .15, .225)))
+		capTops.setMatrixAt(k.idx, tmpMat.compose(tmpPos.set(k.x, k.y + .085, k.z - .012), upright, tmpScale.set(k.wide - .075, .03, .17)))
 	}
 	ROWS.forEach((row, r) => {
 		const total = row.reduce((sum, [, w]) => sum + w, 0)
@@ -299,6 +301,7 @@ export function room() {
 		pet() { purr = 2.8; petKick = 1 },
 		press(code: string) { const key = keys.get(code); if (key) key.down = 1; return Boolean(key) },
 		release(code: string) { const key = keys.get(code); if (key) key.down = 0 },
+		releaseAll() { for (const key of keyList) key.down = 0 },
 		rustle(amount: number) { breeze = Math.min(1, breeze + amount * .7) },
 		/** pull: 0 is inside the picture, 1 is the whole desk. */
 		update(t: number, dt: number, pull: number, aspect: number, aim: { x: number; y: number }) {
@@ -333,6 +336,8 @@ export function room() {
 				const want = .17 - key.down * .085
 				if (Math.abs(key.y - want) > .0004) {
 					key.y = damp(key.y, want, key.down ? 60 : 20, dt)
+					// Land exactly, or a key rests a hair above its neighbours.
+					if (Math.abs(key.y - want) <= .0004) key.y = want
 					writeKey(key)
 					keyDirty = true
 				}

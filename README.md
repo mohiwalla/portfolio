@@ -30,7 +30,10 @@ The static output goes to `dist/`.
   `src/components/demos.tsx` and experiments in `src/components/lab.tsx`.
   Profile and contact URLs live in `src/lib/config.ts`.
 - The illustrated scenes, social card, project artwork and GitHub portrait
-  live in `public/art/`. The Dino 3D image is a still of the game. The cloud
+  live in `public/art/`. The Dino 3D camera uses 6 × 6 frame sheets captured
+  in the game’s light and dark modes. The cloud
   illustration and product icons come from the respective project sites.
+- Edit the desk interactions in `src/components/desk.tsx`, the second-cursor
+  example in `src/components/agents.tsx` and build notes in `src/components/notes.tsx`.
 - DM Sans and Silkscreen are self-hosted under the SIL Open Font License. See
   `public/fonts/DM-Sans-OFL.txt`, `public/fonts/Silkscreen-OFL.txt` and `public/marks/NOTICE.txt` for credits.

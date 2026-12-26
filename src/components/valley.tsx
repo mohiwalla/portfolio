@@ -9,6 +9,14 @@ export default function Valley({ daylight }: { daylight: Daylight }) {
 	const sun = useRef<HTMLButtonElement>(null)
 	const cat = useRef<HTMLButtonElement>(null)
 	const drag = useRef<{ y: number; time: number; moved: boolean } | null>(null)
+	function endDrag(cancelled = false) {
+		const start = drag.current
+		if (!start) return
+		drag.current = null
+		if (cancelled) settle(night)
+		else if (start.moved) settle(time.get() >= .5)
+		else toggle()
+	}
 	const [reply, setReply] = useState(-1)
 	const count = useRef(0)
 	const { time, night, settle, toggle } = daylight
@@ -23,13 +31,15 @@ export default function Valley({ daylight }: { daylight: Daylight }) {
 		<div className="sky">
 			<div className="landscape">
 				<canvas ref={canvas} width="640" height="380" aria-hidden="true" />
+				<canvas className="hills" aria-hidden="true" />
+				<canvas className="grove" aria-hidden="true" />
+				<canvas className="sparks" aria-hidden="true" />
 				<button
 					ref={sun}
 					className="orb"
 					aria-label={night ? "Bring back the sun" : "Set the sun"}
 					onPointerDown={e => {
-						if (e.button !== 0) return
-						time.stop()
+						if (e.button !== 0 || !e.isPrimary) return
 						drag.current = { y: e.clientY, time: time.get(), moved: false }
 						e.currentTarget.setPointerCapture(e.pointerId)
 					}}
@@ -38,18 +48,15 @@ export default function Valley({ daylight }: { daylight: Daylight }) {
 						if (!start || !e.currentTarget.hasPointerCapture(e.pointerId)) return
 						const distance = e.clientY - start.y
 						if (!start.moved && Math.abs(distance) < 4) return
+						if (!start.moved) time.stop()
 						start.moved = true
 						const t = start.time + distance * (night ? -1 : 1) / (canvas.current!.getBoundingClientRect().height * .52)
 						time.set(Math.max(0, Math.min(1, t)))
 					}}
-					onPointerUp={() => {
-						if (drag.current?.moved) settle(time.get() >= .5)
-					}}
-					onPointerCancel={() => { drag.current = null; settle(night) }}
-					onClick={e => {
-						if (!drag.current?.moved || !e.detail) toggle()
-						drag.current = null
-					}}
+					onPointerUp={() => endDrag()}
+					onPointerCancel={() => endDrag(true)}
+					onLostPointerCapture={() => endDrag(true)}
+					onClick={e => { if (e.detail === 0) toggle() }}
 				>
 					<span>Drag down</span>
 				</button>

@@ -1,3 +1,5 @@
+import Notes from "@/components/notes"
+import Agents from "@/components/agents"
 import type { Daylight } from "@/hooks/use-daylight"
 import Lab from "@/components/lab"
 import Work from "@/components/work"
@@ -7,7 +9,9 @@ export default function HomePage({ daylight }: { daylight: Daylight }) {
 	return (
 		<main id="main">
 			<Work daylight={daylight} />
-			<Lab />
+			<Lab night={daylight.night} />
+			<Agents />
+			<Notes />
 		</main>
 	)
 }

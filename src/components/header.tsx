@@ -37,6 +37,7 @@ export default function Header({ daylight }: { daylight: Daylight }) {
 				<nav id="navigation" className={open ? "open" : ""} aria-label="Main" onClick={() => setOpen(false)}>
 					<a href="/#work">Work</a>
 					<a href="/#lab">Lab</a>
+						<a href="/#notes">Notes</a>
 					<a href="/#contact">Contact</a>
 				</nav>
 				<button className="icon-button theme-button" aria-label="Night mode" aria-pressed={daylight.night} onClick={daylight.toggle}>

@@ -1,3 +1,5 @@
+import { useEffect, useRef } from "react"
+import { Button } from "@/components/ui/button"
 import { ArrowRight, Camera, Mic, RotateCcw } from "lucide-react"
 
 type DemoProps = { step: number; advance: (count: number) => void }
@@ -15,9 +17,9 @@ export function Brief({ step, advance }: DemoProps) {
 					<p><b>Alex</b> Checkout passed QA.</p>
 					<p><b>Mira</b> Friday still works. We just need sign-off on pricing.</p>
 				</>}
-				<button onClick={() => advance(2)}>
+				<Button onClick={() => advance(2)}>
 					{draft ? <>Back to thread <RotateCcw /></> : <>Draft update <ArrowRight /></>}
-				</button>
+				</Button>
 			</div>
 		</div>
 	)
@@ -33,47 +35,58 @@ export function Dictation({ step, advance }: DemoProps) {
 			</div>
 			<p aria-live="polite">{playing ?
 				<span className="sample">Send the prototype to Mira.</span> : "Hold a key. Speak. Release."}</p>
-			<button onClick={() => advance(2)}>
+			<Button onClick={() => advance(2)}>
 				{playing ? <><RotateCcw /> Reset</> : <><Mic /> Try sample</>}
-			</button>
+			</Button>
 		</div>
 	)
 }
 
-const tasks = [
-	["Every Monday", "Sum up last week’s commits.", "7 changes · 3 contributors", "The new search is live. The settings redesign is still in review."],
-	["Every morning", "What’s on my calendar?", "Two meetings today", "Design review at 10. Lunch with Mira at 1. Your afternoon is clear."],
-	["Every Friday", "Find overdue invoices.", "1 invoice to follow up", "Invoice 014 is three days overdue. I’ve drafted a reminder for you."],
+const windows = [
+	{ name: "5 hours", accounts: [82, 47, 21] },
+	{ name: "7 days", accounts: [42, 76, 65] },
 ]
 
-export function Assistant({ step: task, advance }: DemoProps) {
-	const [frequency, question, title, detail] = tasks[task]
+export function Quota({ step, advance }: DemoProps) {
+	const { name, accounts } = windows[step]
 	return (
-		<div className="assistant">
-			<div className="task" key={task}>
-				<div><img src="/marks/laddu.webp" alt="Laddu" />{frequency}</div>
-				<p>{question}</p>
-				<strong>{title}</strong>
-				<p>{detail}</p>
-			</div>
-			<button onClick={() => advance(tasks.length)}>Next example <ArrowRight /></button>
+		<div className="quota">
+			<div className="quota-title"><strong>Available quota</strong><span>Sample · {name}</span></div>
+			{accounts.map((value, i) => (
+				<div className="meter" key={i}>
+					<span>Account {i+1}</span><div><i style={{width: value + "%"}} /></div><b>{value}%</b>
+				</div>
+			))}
+			<Button onClick={() => advance(2)}>Show {windows[1-step].name} <ArrowRight /></Button>
 		</div>
 	)
 }
 
-const views = [
-	["Close-up", "/art/dino.webp"],
-	["Cinematic", "/art/dino0.webp"],
-	["Side", "/art/dino1.webp"],
-]
-
-export function CameraViews({ step: angle, advance }: DemoProps) {
+// The atlas is one camera move captured from the game. Seek from the current
+// frame on reversal, so rapid clicks never reset or crossfade two viewpoints.
+export function CameraViews({ step, advance }: DemoProps) {
+	const film = useRef<HTMLDivElement>(null)
+	const frame = useRef(step * 35)
+	useEffect(() => {
+		const target = step * 35
+		const from = frame.current
+		const start = performance.now()
+		const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches
+		let request = 0
+		function tick(now: number) {
+			const distance = reduced ? 35 : Math.floor((now - start) * .045)
+			const current = from + Math.sign(target - from) * Math.min(distance, Math.abs(target - from))
+			frame.current = current
+			film.current!.style.backgroundPosition = (current % 6) * 20 + "% " + Math.floor(current / 6) * 20 + "%"
+			if (current !== target) request = requestAnimationFrame(tick)
+		}
+		tick(start)
+		return () => cancelAnimationFrame(request)
+	}, [step])
 	return (
 		<div className="camera">
-			{views.map(([name, path], i) => (
-				<img key={name} src={path} alt={name + " view of Dino 3D"} aria-hidden={angle !== i} />
-			))}
-			<button onClick={() => advance(views.length)}><Camera /> Switch camera</button>
+			<div className="film" ref={film} role="img" aria-label={(step ? "Side" : "Cinematic") + " view of Dino 3D"} />
+			<Button onClick={() => advance(2)}><Camera /> Switch camera</Button>
 		</div>
 	)
 }

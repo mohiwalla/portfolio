@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, useState } from "react"
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, Maximize2, X } from "lucide-react"
+import { Dialog, DialogTrigger, DialogContent, DialogTitle, DialogClose } from "@ui-sdk/react/dialog"
+import Desk from "./desk"
 import { decillion } from "@/lib/config"
 import type { Daylight } from "@/hooks/use-daylight"
 import Valley from "./valley"
 import SocialLinks from "./social-links"
-import { Brief, Dictation, Assistant, CameraViews } from "./demos"
+import { Brief, Dictation, Quota, CameraViews } from "./demos"
 
 const work = [
 	{
@@ -20,16 +22,16 @@ const work = [
 		detail: "Try the sample to see how dictation works.",
 	},
 	{
-		Demo: Assistant, id: "laddu", title: "Laddu", url: "https://laddu.wtf/", action: "Meet Laddu",
-		headline: "A computer for every teammate.",
-		description: "Laddu is an open-source Slack assistant you can host yourself. Each person gets a separate workspace for files, logins and scheduled jobs. Your calendar stays yours.",
-		detail: "Cycle through three jobs I’d give Laddu.",
+		Demo: Quota, id: "prox", title: "Prox", url: "https://github.com/mohiwalla/prox", action: "Explore Prox",
+		headline: "Which account still has room?",
+		description: "I forked CLIProxyAPI and built a dashboard for the AI tools I use. I can see how much quota is left across accounts, check reset times and spot a failing request.",
+		detail: "Switch time windows on the sample dashboard.",
 	},
 	{
 		Demo: CameraViews, id: "dino", title: "Dino 3D", url: "https://dino.mohiwalla.com/", action: "Play Dino 3D",
 		headline: "I gave the offline dinosaur a camera crew.",
 		description: "I rebuilt the runner in Three.js, one voxel at a time. The trick was keeping the jump timing familiar even as the camera moves around the track.",
-		detail: "Switch between three views from the game.",
+		detail: "Switch between cinematic and side views.",
 	},
 ]
 
@@ -46,7 +48,7 @@ export default function Work({ daylight }: { daylight: Daylight }) {
 	const { Demo } = project
 	const [step, setStep] = useState(0)
 	const advance = (count: number) => setStep(value => (value + 1) % count)
-	const dialog = useRef<HTMLDialogElement>(null)
+
 
 	useLayoutEffect(() => {
 		const root = journey.current!
@@ -97,15 +99,46 @@ export default function Work({ daylight }: { daylight: Daylight }) {
 			screen.style.setProperty("--advance", String(clamp((position + 1) / work.length)))
 		}
 		function queue() { if (!frame) frame = requestAnimationFrame(update) }
+		// Only settle the camera move. Leave reading, anchor navigation and the
+		// rest of the document on the browser's native scroll path.
+		let timer = 0
+		let touching = false
+		let lastStop = 0
+		function settleCamera() {
+			if (touching) return
+			const offset = -root.getBoundingClientRect().top
+			const distance = anchors[0].offsetTop
+			if (offset < 1 || offset >= distance - 1) return
+			const threshold = lastStop ? distance - 70 : 70
+			const target = offset >= threshold ? distance : 0
+			window.scrollTo({ top: window.scrollY - offset + target, behavior: reduced.matches ? "instant" : "smooth" })
+		}
+		function onScroll() {
+			const offset = -root.getBoundingClientRect().top
+			if (offset <= 1) lastStop = 0
+			else if (offset >= anchors[0].offsetTop - 1) lastStop = 1
+			queue()
+			window.clearTimeout(timer)
+			timer = window.setTimeout(settleCamera, 155)
+		}
+		function hold() { touching = true }
+		function release() { touching = false; onScroll() }
+		window.addEventListener("touchstart", hold, { passive: true })
+		window.addEventListener("touchend", release)
+		window.addEventListener("touchcancel", release)
 		update()
 		const resize = new ResizeObserver(queue)
 		resize.observe(screen)
 		resize.observe(monitor)
-		window.addEventListener("scroll", queue, { passive: true })
+		window.addEventListener("scroll", onScroll, { passive: true })
 		reduced.addEventListener("change", queue)
 		return () => {
-			window.removeEventListener("scroll", queue)
+			window.removeEventListener("scroll", onScroll)
 			reduced.removeEventListener("change", queue)
+			window.clearTimeout(timer)
+			window.removeEventListener("touchstart", hold)
+			window.removeEventListener("touchend", release)
+			window.removeEventListener("touchcancel", release)
 			resize.disconnect()
 			cancelAnimationFrame(frame)
 		}
@@ -123,12 +156,18 @@ export default function Work({ daylight }: { daylight: Daylight }) {
 					</div>
 				</div>
 				<div className="device" ref={device}>
-					<img className="bezel" src="/art/computer.webp" alt="" draggable="false" />
+					<Desk active={active} toggle={daylight.toggle} />
 					<div className="glass" inert={active}>
 						<Valley daylight={daylight} />
 					</div>
-					<button className="enlarge" aria-label="Enlarge demo" hidden={!active}
-						onClick={() => dialog.current?.showModal()}><Maximize2 size={17} /></button>
+					<Dialog>
+						<DialogTrigger className="enlarge" aria-label="Enlarge demo" hidden={!active}><Maximize2 size={17} /></DialogTrigger>
+						<DialogContent className="demo-dialog">
+							<DialogTitle className="visually-hidden">{project.title} example</DialogTitle>
+							<DialogClose className="dismiss" aria-label="Close demo"><X /></DialogClose>
+							<div className="program" key={project.id}><Demo step={step} advance={advance} /></div>
+						</DialogContent>
+					</Dialog>
 					<div className="screen" inert={!active}>
 						<div className="program" key={project.id}><Demo step={step} advance={advance} /></div>
 					</div>
@@ -152,11 +191,6 @@ export default function Work({ daylight }: { daylight: Daylight }) {
 				</div>
 				<p className="instruction" aria-hidden="true">{project.detail}</p>
 			</div>
-			<dialog ref={dialog} className="demo-dialog" aria-label={project.title + " example"}
-				onClick={e => { if (e.target === e.currentTarget) dialog.current?.close() }}>
-				<button className="dismiss" aria-label="Close demo" onClick={() => dialog.current?.close()}><X /></button>
-				<div className="program" key={project.id}><Demo step={step} advance={advance} /></div>
-			</dialog>
 			<div className="stops" aria-hidden="true">
 				{work.map(item => <div key={item.id} id={item.id} className="chapter" />)}
 			</div>

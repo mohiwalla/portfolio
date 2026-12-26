@@ -25,8 +25,14 @@ function mix(a: string, b: string, t: number) {
 type Particle = { x: number, y: number, dx: number, dy: number, life: number }
 
 export function runValley(canvas: HTMLCanvasElement, time: MotionValue<number>, sun: HTMLElement, cat: HTMLElement) {
-	const ctx = canvas.getContext("2d")
-	if (!ctx) return
+	const host = canvas.parentElement!
+	const hills = host.querySelector<HTMLCanvasElement>(".hills")!
+	const grove = host.querySelector<HTMLCanvasElement>(".grove")!
+	const sparks = host.querySelector<HTMLCanvasElement>(".sparks")!
+	const surfaces = [canvas, hills, grove, sparks]
+	const contexts = surfaces.map(layer => layer.getContext("2d")!)
+	if (!contexts.every(Boolean)) return
+	let lastLight = -1
 	const portrait = matchMedia("(max-aspect-ratio: 1/1)")
 	const reduced = matchMedia("(prefers-reduced-motion: reduce)")
 	const stars = Array.from({ length: 185 }, (_, i) => ({
@@ -40,14 +46,13 @@ export function runValley(canvas: HTMLCanvasElement, time: MotionValue<number>, 
 	let clock = 0
 	let x = 0, y = 0, mx = 0, my = 0
 	let particles: Particle[] = []
-	const host = canvas.parentElement!
 	function pointer(e: PointerEvent) {
-		if (reduced.matches) return
+		if (reduced.matches || host.closest("[inert]")) return
 		const bounds = canvas.getBoundingClientRect()
 		const px = (e.clientX - bounds.left) / bounds.width
 		const py = (e.clientY - bounds.top) / bounds.height
-		mx = px * 2 - 1
-		my = py * 2 - 1
+		mx = clamp(px) * 2 - 1
+		my = clamp(py) * 2 - 1
 		const burst = e.type === "pointerdown"
 		for (let i = 0; i < (burst ? 24 : 1); i++) {
 			const angle = Math.random() * PI * 2
@@ -62,40 +67,44 @@ export function runValley(canvas: HTMLCanvasElement, time: MotionValue<number>, 
 	}
 	function paint(now: number) {
 		frame = 0
-		if (!visible || disposed || !ctx) return
+		if (!visible || disposed) return
+		let ctx = contexts[0]
 		const mobile = portrait.matches
 		const w = mobile ? 320 : 640
 		const h = mobile ? 416 : 380
-		if (canvas.width !== w) {
-			canvas.width = w
-			canvas.height = h
+		if (surfaces.some(layer => layer.width !== w)) {
+			for (const surface of surfaces) {
+				surface.width = w
+				surface.height = h
+			}
+			lastLight = -1
 		}
 		const dt = Math.min(.05, (now - last) / 1000)
 		last = now
 		clock += dt
 		const still = reduced.matches
 		const t = still ? 0 : clock
-		x = still ? 0 : x + (mx - x) * (1 - Math.exp(-dt * 5))
-		y = still ? 0 : y + (my - y) * (1 - Math.exp(-dt * 5))
+		x = still ? 0 : x + (mx - x) * (1 - Math.exp(-dt * 15))
+		y = still ? 0 : y + (my - y) * (1 - Math.exp(-dt * 15))
 		const light = clamp(time.get())
 		const pass = light < .5 ? 0 : 1
 		const blend = light * 2 - pass
-		host.parentElement!.style.backgroundColor = mix(sky[pass][0], sky[pass + 1][0], blend)
+		if (lastLight !== light) host.parentElement!.style.backgroundColor = mix(sky[pass][0], sky[pass + 1][0], blend)
 		const skyGradient = ctx.createLinearGradient(0, 0, 0, mobile ? 330 : 268)
 		for (let i = 0; i < 3; i++) skyGradient.addColorStop(i * .5, mix(sky[pass][i], sky[pass + 1][i], blend))
 		ctx.fillStyle = skyGradient
 		ctx.fillRect(0, 0, w, h)
 		ctx.imageSmoothingEnabled = false
 		function glint(px: number, py: number, radius: number, color: string) {
-			ctx!.fillStyle = color
-			ctx!.fillRect(round(px) - radius, round(py), 1 + 2 * radius, 1)
-			ctx!.fillRect(round(px), round(py) - radius, 1, 1 + 2 * radius)
+			ctx.fillStyle = color
+			ctx.fillRect(round(px) - radius, round(py), 1 + 2 * radius, 1)
+			ctx.fillRect(round(px), round(py) - radius, 1, 1 + 2 * radius)
 		}
 		const night = clamp((light - .48) * 2)
 		for (const star of stars) {
 			const behindCopy = mobile ? star.y < 116 : star.x < 317 && star.y > 75
 			ctx.globalAlpha = night * (.6 + .38 * sin(t * 1.8 + star.phase)) * (behindCopy ? .24 : 1)
-			glint(star.x + x * 2, star.y + y, star.phase % 7 < .6 ? 1 : 0, "#ffefc1")
+			glint(star.x, star.y, star.phase % 7 < .6 ? 1 : 0, "#ffefc1")
 		}
 		ctx.globalAlpha = 1
 		const homeY = mobile ? 211 : 81
@@ -118,16 +127,16 @@ export function runValley(canvas: HTMLCanvasElement, time: MotionValue<number>, 
 		}
 		function draw(index: number, left: number, top: number, width: number, height: number) {
 			const [a, b, c] = sprites[index]
-			ctx!.drawImage(pass ? b : a, round(left), round(top), width, height)
+			ctx.drawImage(pass ? b : a, round(left), round(top), width, height)
 			if (blend > 0) {
-				ctx!.globalAlpha = blend
-				ctx!.drawImage(pass ? c : b, round(left), round(top), width, height)
-				ctx!.globalAlpha = 1
+				ctx.globalAlpha = blend
+				ctx.drawImage(pass ? c : b, round(left), round(top), width, height)
+				ctx.globalAlpha = 1
 			}
 		}
-		const drift = sin(t * .085) * 22 + x * 7
-		if (mobile) draw(0, -86 + drift, 154 + y * 3, 480, 228)
-		else draw(0, drift - 30, y * 4, w + 60, h)
+		const drift = sin(t * .065) * 22
+		if (mobile) draw(0, -86 + drift, 154, 480, 228)
+		else draw(0, drift - 30, 0, w + 60, h)
 		// Wing positions are quantised, while the flock travels continuously.
 		ctx.globalAlpha = 1 - night
 		for (let i = 0; i < 5; i++) {
@@ -139,33 +148,53 @@ export function runValley(canvas: HTMLCanvasElement, time: MotionValue<number>, 
 			}
 		}
 		ctx.globalAlpha = 1
+		// Let the compositor translate whole pixel planes by fractional CSS pixels.
+		// The trunk, shadow, cat and sitter share one plane, including on reversal.
+		const shift = (layer: HTMLCanvasElement, dx: number, dy: number) => {
+			layer.style.transform = `translate3d(${dx / w * 100}%,${dy / h * 100}%,0) scale(1.045)`
+		}
+		shift(hills, -x * 4, -y * 2)
+		const dx = -x * (mobile ? 6 : 9)
+		const dy = -y * 4
+		shift(grove, dx, dy)
+		ctx = contexts[1]
+		ctx.clearRect(0, 0, w, h)
+		ctx.imageSmoothingEnabled = false
 		const ox = mobile ? -49 : -6
 		const oy = mobile ? 166 : -3
 		const vw = mobile ? 421 : 652
 		const vh = mobile ? 250 : 386
-		draw(1, ox - x * 4, oy - y * 2, vw, vh)
+		draw(1, ox, oy, vw, vh)
 		for (let i = 0; i < 68; i++) {
 			const a = i * 51.7
-			const px = ox + (203 + 62 * sin(a) + sin(t * 1.2 + a) * 8) * vw/640 - x * 4
-			const py = oy + (291 + 12 * cos(a * 7)) * vh/380 - y * 2
+			const px = ox + (203 + 62 * sin(a) + sin(t * 1.2 + a) * 8) * vw/640
+			const py = oy + (291 + 12 * cos(a * 7)) * vh/380
 			ctx.globalAlpha = Math.max(0, sin(a * 3 + t * 2)) * .85
 			ctx.fillStyle = light > .4 ? "#ffcb72" : "#fffef5"
 			ctx.fillRect(round(px),round(py), i%6+1,1)
 		}
 		for (let i=0; i<39; i++) {
 			ctx.globalAlpha = night * (.7 + .3 * sin(i + t))
-			glint(ox + (i%2 ? 258 + i*23%77 : 92 + i*9%39)*vw/640-x*4, oy+(271 + i%4)*vh/380-y*2,0,"#ffd05e")
+			glint(ox + (i%2 ? 258 + i*23%77 : 92 + i*9%39)*vw/640, oy+(271 + i%4)*vh/380,0,"#ffd05e")
 		}
 		ctx.globalAlpha = 1
-		if (mobile) draw(2,-92-x*6,191-y*4,438,231)
-		else draw(2,-11-x*10,11-y*5,662,376)
-		const sx = round((mobile ? -142 : 0) - x * 7)
-		const sy = round((mobile ? 115 : 0) - y * 3)
+		const sx = mobile ? -142 : 0
+		const sy = mobile ? 115 : 0
 		const sw = mobile ? 520 : 640
 		const sh = mobile ? 309 : 380
-		draw(3,sx,sy,sw,sh)
-		cat.style.left = (sx + sw * .596) / w * 100 + "%"
-		cat.style.top = (sy + sh * .803) / h * 100 + "%"
+		if (lastLight !== light) {
+			ctx = contexts[2]
+			ctx.clearRect(0, 0, w, h)
+			ctx.imageSmoothingEnabled = false
+			if (mobile) draw(2,-92,191,438,231)
+			else draw(2,-11,11,662,376)
+			draw(3,sx,sy,sw,sh)
+			lastLight = light
+		}
+		cat.style.left = (w/2 + dx + (sx + sw * .596 - w/2) * 1.045) / w * 100 + "%"
+		cat.style.top = (h/2 + dy + (sy + sh * .803 - h/2) * 1.045) / h * 100 + "%"
+		ctx = contexts[3]
+		ctx.clearRect(0, 0, w, h)
 		for (let i = 0; i < 32; i++) {
 			const seed = i * 17.95
 			const f = (t / (6+i%5) + seed) % 1
@@ -202,9 +231,9 @@ export function runValley(canvas: HTMLCanvasElement, time: MotionValue<number>, 
 	const unsubscribe = time.on("change", request)
 	portrait.addEventListener("change", request)
 	reduced.addEventListener("change", request)
-	host.addEventListener("pointermove", pointer)
+	window.addEventListener("pointermove", pointer)
 	host.addEventListener("pointerdown", pointer)
-	host.addEventListener("pointerleave", leave)
+	document.documentElement.addEventListener("pointerleave", leave)
 	Promise.all(layers.map(name => Promise.all([0,1,2].map(i => loadPass(name,i))))).then(result => {
 		sprites = result
 		request()
@@ -216,9 +245,9 @@ export function runValley(canvas: HTMLCanvasElement, time: MotionValue<number>, 
 		unsubscribe()
 		portrait.removeEventListener("change", request)
 		reduced.removeEventListener("change", request)
-		host.removeEventListener("pointermove", pointer)
+		window.removeEventListener("pointermove", pointer)
 		host.removeEventListener("pointerdown", pointer)
-		host.removeEventListener("pointerleave", leave)
+		document.documentElement.removeEventListener("pointerleave", leave)
 	}
 }
 

@@ -12,3 +12,9 @@
 - The computer screen is a 300 × 186 opening at (94, 72) in the 488 × 392
   illustration. Keep the aspect ratio and bezel offsets in stage.css in sync
   with the artwork or the landscape will detach from the screen on scroll.
+- Use UI SDK for interactive controls and the local shadcn components where
+  appropriate. Keep the two UI SDK packages on the same version.
+- Keep Kamal, the cat, their shadow and the oak on the same moving canvas.
+  Independent pixel rounding makes the shadow slide under the tree. Only the
+  distant landscape gets a different parallax rate. The dark paint behind
+  the screen must match its rim or the rounded corners expose the page.

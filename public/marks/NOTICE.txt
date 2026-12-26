@@ -1,9 +1,8 @@
 GitHub and LinkedIn marks are from https://svgl.app (github_light.svg and
 linkedin.svg). See SVGL-LICENSE.txt for the library license.
 
-Decillion, Yap and Laddu use the artwork distributed with their own websites.
+Decillion and Yap use the artwork distributed with their own websites.
 https://decillion.dev/
 https://yap.mohiwalla.com/
-https://laddu.wtf/
 
 Each mark belongs to its respective owner.

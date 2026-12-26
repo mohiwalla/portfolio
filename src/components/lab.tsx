@@ -29,9 +29,9 @@ const projects = [
 	},
 ]
 
-export default function Lab() {
+export default function Lab({ night }: { night: boolean }) {
 	const [selected, select] = useState(0)
-	const start = useRef(0)
+	const start = useRef<number | null>(null)
 	const current = projects[selected]
 	function step(amount: number) {
 		select((selected + projects.length + amount) % projects.length)
@@ -58,6 +58,13 @@ export default function Lab() {
 							onPointerMove={e => {
 								const stack = e.currentTarget
 								const rect = stack.getBoundingClientRect()
+								if (start.current !== null) {
+									const dx = e.clientX - start.current
+									stack.dataset.drag = dx > 0 ? "back" : "next"
+									stack.style.setProperty("--drag", dx + "px")
+									stack.style.setProperty("--turn", dx / rect.width * 18 + "deg")
+									return
+								}
 								stack.style.setProperty("--tilt", ((e.clientX - rect.left) / rect.width - .5) * 14 + "deg")
 								stack.style.setProperty("--lift", (.5 - (e.clientY - rect.top) / rect.height) * 12 + "deg")
 							}}
@@ -65,11 +72,23 @@ export default function Lab() {
 								e.currentTarget.style.removeProperty("--tilt")
 								e.currentTarget.style.removeProperty("--lift")
 							}}
-							onPointerDown={e => { start.current = e.clientX; e.currentTarget.setPointerCapture(e.pointerId) }}
-							onPointerUp={e => { if (Math.abs(e.clientX - start.current) > 36) step(e.clientX < start.current ? 1 : -1) }}>
+							onPointerDown={e => {
+								if (e.button !== 0 || !e.isPrimary) return
+								start.current = e.clientX
+								e.currentTarget.setPointerCapture(e.pointerId)
+							}}
+							onPointerUp={e => {
+								if (start.current !== null && Math.abs(e.clientX - start.current) > 36) step(e.clientX < start.current ? 1 : -1)
+							}}
+							onLostPointerCapture={e => {
+								start.current = null
+								delete e.currentTarget.dataset.drag
+								e.currentTarget.style.removeProperty("--drag")
+								e.currentTarget.style.removeProperty("--turn")
+							}}>
 							{projects.map(({ name, image }, i) => (
 								<div key={name} className="print" data-depth={(i - selected + projects.length) % projects.length} aria-hidden={selected !== i}>
-									<img src={`/art/${image}.webp`} alt={name + " project preview"} draggable={false} loading="lazy" />
+									<img src={`/art/${image}${night && ["fishpr","mather","memes"].includes(image) ? "-dark" : ""}.webp`} alt={name + " project preview"} draggable={false} loading="lazy" />
 								</div>
 							))}
 						</div>

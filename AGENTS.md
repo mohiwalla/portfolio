@@ -9,5 +9,6 @@
 - Keep the existing public paths for the logo and résumé. Old profile links
   point to those files directly. The current PDF predates Decillion, so check
   its content before featuring it again.
-- The puzzle assumes a unique mate in one. When replacing the position, check
-  legal moves with chess.js and update the hint and keyboard test together.
+- The computer screen is a 300 × 186 opening at (94, 72) in the 488 × 392
+  illustration. Keep the aspect ratio and bezel offsets in stage.css in sync
+  with the artwork or the landscape will detach from the screen on scroll.

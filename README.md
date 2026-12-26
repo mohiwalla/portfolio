@@ -1,6 +1,6 @@
 # mohiwalla.com
 
-Kamaljot Singh’s portfolio, built with React, TypeScript, Vite and chess.js.
+Kamaljot Singh’s portfolio, built with React, TypeScript, Vite and Framer Motion.
 
 ## Run locally
 
@@ -18,7 +18,7 @@ bun run test
 ```
 
 Playwright builds the production site and starts a temporary preview on port
-4193. It checks navigation, the theme, product links, a chess puzzle, the
+4193. It checks navigation, the theme, product links, interactive demos, the
 missing-page route and responsive widths.
 
 For a standalone production preview, run `bun run build` and `bun run preview`.
@@ -26,10 +26,11 @@ The static output goes to `dist/`.
 
 ## Editing
 
-- Edit the introduction, project list and biography in `src/app/home.tsx`.
+- Edit the introduction and projects in `src/components/work.tsx`, examples in
+  `src/components/demos.tsx` and experiments in `src/components/lab.tsx`.
   Profile and contact URLs live in `src/lib/config.ts`.
 - The illustrated scenes, social card, project artwork and GitHub portrait
   live in `public/art/`. The Dino 3D image is a still of the game. The cloud
   illustration and product icons come from the respective project sites.
-- DM Sans is self-hosted under the SIL Open Font License. See
-  `public/fonts/DM-Sans-OFL.txt` and `public/marks/NOTICE.txt` for credits.
+- DM Sans and Silkscreen are self-hosted under the SIL Open Font License. See
+  `public/fonts/DM-Sans-OFL.txt`, `public/fonts/Silkscreen-OFL.txt` and `public/marks/NOTICE.txt` for credits.

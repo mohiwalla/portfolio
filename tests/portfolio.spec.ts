@@ -5,11 +5,29 @@ test("visitors can find current products and contact Kamal", async ({ page, isMo
 	await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hey, I’m Kamal.")
 	await page.getByRole("link", { name: "View my work" }).click()
 	await expect(page.locator("#work-title")).toBeInViewport()
-	const links = page.locator("article a")
-	await expect(links).toHaveCount(4)
-	expect(await links.evaluateAll((items) => items.map((a) => a.getAttribute("href")))).toEqual([
-		"https://decillion.dev", "https://yap.mohiwalla.com/", "https://laddu.wtf/", "https://dino.mohiwalla.com/",
-	])
+	const projects = [
+		["Decillion", "https://decillion.dev", "Draft update", "Ready for Friday"],
+		["Yap", "https://yap.mohiwalla.com/", "Try sample", "Send the prototype"],
+		["Laddu", "https://laddu.wtf/", "Next example", "Two meetings today"],
+		["Dino 3D", "https://dino.mohiwalla.com/", "Switch camera", ""],
+	]
+	for (const [title, url, action, result] of projects) {
+		await expect(page.locator("article h3")).toHaveText(title)
+		await expect(page.locator("article a")).toHaveAttribute("href", url)
+		await page.locator(".screen").getByRole("button", { name: action }).click()
+		if (result) await expect(page.locator(".screen")).toContainText(result)
+		else await expect(page.getByRole("img", { name: /Cinematic/ })).toBeVisible()
+		await page.locator(".controls a").last().click()
+	}
+	await expect(page.locator("#lab-title")).toBeInViewport()
+	await page.getByRole("button", { name: "Next experiment" }).click()
+	await expect(page.locator(".experiment-detail a")).toHaveText("Meme Stash")
+	const stack = (await page.locator(".prints").boundingBox())!
+	await page.mouse.move(stack.x + stack.width * .8, stack.y + 80)
+	await page.mouse.down()
+	await page.mouse.move(stack.x + stack.width * .3, stack.y + 80, { steps: 5 })
+	await page.mouse.up()
+	await expect(page.locator(".experiment-detail a")).toHaveText("Agentic Resume")
 	await page.getByText("Back to top").click()
 	if (isMobile) {
 		const toggle = page.getByRole("button", { name: "Open menu" })
@@ -36,26 +54,48 @@ test("night mode survives a reload, including the illustration", async ({ page }
 	await expect(page.locator(".landscape")).toHaveCSS("background-image", /day.*webp/)
 })
 
-test("chess allows a retry, checkmate and reset", async ({ page, isMobile }) => {
-	await page.goto("/#about")
-	const status = page.locator(".puzzle [role=status]")
-	const rook = page.getByRole("button", { name: /^e1, White rook/ })
-	await rook.click()
-	await page.getByRole("button", { name: /^e4,/ }).click()
-	await expect(status).toContainText("Try again")
-	await page.getByRole("button", { name: "Hint" }).click()
-	await expect(rook).toHaveAttribute("aria-pressed", "true")
+test("the cat responds and a deep-linked demo can open and close", async ({ page }) => {
+	await page.goto("/")
+	await page.getByRole("button", { name: "Pet the cat" }).click()
+	await expect(page.locator(".cat")).toContainText("real founder")
+	await page.goto("/#laddu")
+	await expect(page.locator("article h3")).toHaveText("Laddu")
+	await page.getByRole("button", { name: "Enlarge demo" }).click()
+	const dialog = page.getByRole("dialog")
+	await dialog.getByText("Next example").click()
+	await expect(dialog).toContainText("Two meetings today")
+	await page.keyboard.press("Escape")
+	await expect(dialog).toBeHidden()
+	await expect(page.locator(".screen")).toContainText("Two meetings today")
+})
+
+test("sunset can be scrubbed and the camera reverses with scroll", async ({ page, isMobile }) => {
 	if (isMobile) {
-		await page.getByRole("button", { name: /^e8,/ }).tap()
-	} else {
-		await rook.focus()
-		for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowUp")
-		await page.keyboard.press("Enter")
+		await page.emulateMedia({ reducedMotion: "no-preference" })
+		await page.goto("/")
+		await expect(page.locator(".orb")).toHaveAttribute("style", /left/)
+		await page.locator(".orb").tap()
+		await expect(page.locator("html")).toHaveClass(/night/)
+		await page.locator(".theme-button").tap()
+		await expect(page.locator("html")).not.toHaveClass(/night/)
+		return
 	}
-	await expect(status).toContainText("checkmate")
-	await page.getByRole("button", { name: "Reset" }).click()
-	await expect(rook).toBeVisible()
-	await expect(status).toContainText("White to move")
+	await page.emulateMedia({ reducedMotion: "no-preference" })
+	await page.goto("/")
+	const orb = page.locator(".orb")
+	await expect(orb).toHaveAttribute("style", /left/)
+	const bounds = (await orb.boundingBox())!
+	await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+	await page.mouse.down()
+	await page.mouse.move(780, 435, { steps: 12 })
+	await expect(page.locator(".sky")).toHaveCSS("background-color", /rgb\(2[34][0-9], 15/)
+	await page.mouse.move(760, 660, { steps: 10 })
+	await page.mouse.up()
+	await expect(page.locator("html")).toHaveClass(/night/)
+	await page.mouse.wheel(0, 510)
+	await expect.poll(async () => (await page.locator(".device").boundingBox())!.width).toBeLessThan(1200)
+	await page.mouse.wheel(0, -510)
+	await expect.poll(async () => (await page.locator(".device").boundingBox())!.width).toBeGreaterThan(1435)
 })
 
 test("an unknown path offers a working way home", async ({ page }) => {

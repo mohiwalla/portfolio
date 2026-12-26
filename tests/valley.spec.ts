@@ -67,6 +67,22 @@ test("a message typed at the desk goes into the email", async ({ page, isMobile 
 	expect(await page.evaluate(() => scrollY)).toBe(0)
 })
 
+test("the desk keys come back up flat after typing", async ({ page, isMobile }) => {
+	test.skip(isMobile, "Uses a hardware keyboard")
+	await arrive(page, "contact")
+	const box = (await page.locator(".valley").boundingBox())!
+	const keyboard = { x: box.width * .4, y: box.height * .72, width: box.width * .4, height: box.height * .18 }
+	const look = () => page.screenshot({ clip: keyboard, animations: "disabled" })
+	await page.waitForTimeout(600)
+	const before = await look()
+	await page.keyboard.down("Space")
+	await page.waitForTimeout(300)
+	expect(Buffer.compare(before, await look()), "Space visibly goes down").not.toBe(0)
+	await page.keyboard.up("Space")
+	await page.keyboard.type("hello there")
+	await expect.poll(async () => Buffer.compare(before, await look()), { timeout: 5000 }).toBe(0)
+})
+
 test("night survives a reload and the cat can be petted", async ({ page }) => {
 	await arrive(page)
 	const dial = page.getByRole("button", { name: "Night mode" })

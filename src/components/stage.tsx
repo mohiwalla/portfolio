@@ -196,7 +196,7 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 				if (hit.target === "leaf") world.room.rustle(1)
 				if (hit.target === "lake" && hit.point) { world.splash(hit.point.x, hit.point.z); sound.drop() }
 			})
-			listen("pointerup", () => { endSky(); if (pressed) { world.room.release(pressed); pressed = null; dirty = Math.max(dirty, 2) } })
+			listen("pointerup", () => { endSky(); if (pressed) { world.room.release(pressed); pressed = null; dirty = Math.max(dirty, 30) } })
 			listen("pointercancel", endSky)
 			listen("click", e => {
 				dirty = Math.max(dirty, 20)
@@ -223,15 +223,18 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 					}
 				}
 				if (chapter === LAST) {
-					if (world.room.press(e.code) && !e.repeat) { sound.key(); dirty = Math.max(dirty, 2) }
+					if (world.room.press(e.code) && !e.repeat) { sound.key(); dirty = Math.max(dirty, 30) }
 					if (!typing && !busy(e) && e.key.length === 1 && !e.metaKey && !e.ctrlKey && e.key !== " ") bus.emit("type")
 				}
 			})
 			listen("keyup", e => {
 				if (["ArrowDown", "KeyS"].includes(e.code)) world.ridge.duck(false)
-				world.room.release(e.code)
-				dirty = Math.max(dirty, 2)
+				// macOS never reports the other keys coming up while Command is held.
+				if (e.key === "Meta") world.room.releaseAll()
+				else world.room.release(e.code)
+				dirty = Math.max(dirty, 30)
 			})
+			listen("blur", () => { world.room.releaseAll(); dirty = Math.max(dirty, 30) })
 
 			const terminal = document.querySelector<HTMLElement>(".terminal")
 			const labels = Array.from(document.querySelectorAll<HTMLElement>(".pass"))

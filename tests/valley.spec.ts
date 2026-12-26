@@ -132,6 +132,25 @@ test("the page reads top to bottom when WebGL is missing", async ({ page }) => {
 	await expect(page.getByRole("button", { name: "Approve and send" })).toBeVisible({ timeout: 8000 })
 })
 
+test("a blocked analytics script does not remove the splash early", async ({ page }) => {
+	await page.route("**/beacon.min.js", route => route.abort())
+	// Cloudflare adds this tag in production, so the test has to add it here.
+	await page.route("/", async route => {
+		const response = await route.fetch()
+		await route.fulfill({ response, body: (await response.text()).replace("</body>", '<script defer src="https://static.cloudflareinsights.com/beacon.min.js"></script></body>') })
+	})
+	await page.addInitScript(() => {
+		new MutationObserver(changes => {
+			for (const change of changes) for (const node of change.removedNodes)
+				if ((node as Element).id === "splash") document.documentElement.dataset.openedOn = document.documentElement.dataset.valley ?? "nothing"
+		}).observe(document, { childList: true, subtree: true })
+	})
+	const blocked = page.waitForEvent("requestfailed", request => request.url().includes("beacon"))
+	await page.goto("/")
+	await blocked
+	await expect(page.locator("html")).toHaveAttribute("data-opened-on", "ready", { timeout: 20_000 })
+})
+
 test("a script that fails to load never leaves the splash up", async ({ page }) => {
 	await page.route("**/assets/index-*.js", route => route.abort())
 	await page.goto("/")

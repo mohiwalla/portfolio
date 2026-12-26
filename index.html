@@ -91,7 +91,8 @@
 				// If the site itself never starts, show whatever is there.
 				const drop = () => { splash.remove(); delete document.documentElement.dataset.splash }
 				setTimeout(drop, 15000)
-				addEventListener("error", event => { if (event.target.tagName === "SCRIPT") drop() }, true)
+				// Only our own entry script counts. Ad blockers make Cloudflare's injected analytics fail on every visit.
+				addEventListener("error", ({ target }) => { if (target.type === "module" && target.src.startsWith(location.origin)) drop() }, true)
 			}
 		</script>
 		<div id="root"></div>

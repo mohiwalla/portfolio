@@ -1,17 +1,23 @@
-import Notes from "@/components/notes"
-import Agents from "@/components/agents"
 import type { Daylight } from "@/hooks/use-daylight"
-import Lab from "@/components/lab"
-import Work from "@/components/work"
-import "./stage.css"
+import { Desk, Hill, Hood, Lighthouse, Mill, Ridge, Stars, Works } from "@/components/chapters"
+import Stage from "@/components/stage"
+import Trail from "@/components/trail"
 
 export default function HomePage({ daylight }: { daylight: Daylight }) {
 	return (
-		<main id="main">
-			<Work daylight={daylight} />
-			<Lab night={daylight.night} />
-			<Agents />
-			<Notes />
-		</main>
+		<>
+			<main id="main">
+				<Hill daylight={daylight} />
+				<Mill />
+				<Lighthouse />
+				<Works />
+				<Ridge />
+				<Stars />
+				<Hood />
+				<Desk />
+			</main>
+			<Trail />
+			<Stage daylight={daylight} />
+		</>
 	)
 }

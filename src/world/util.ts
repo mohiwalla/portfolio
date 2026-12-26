@@ -1,0 +1,51 @@
+import * as THREE from "three"
+
+export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * t
+export const smooth = (a: number, b: number, v: number) => {
+	const t = clamp((v - a) / (b - a))
+	return t * t * (3 - 2 * t)
+}
+/** Critically damped follow. Independent of frame rate, so 60 and 120 Hz screens match. */
+export const damp = (from: number, to: number, rate: number, dt: number) => lerp(from, to, 1 - Math.exp(-rate * dt))
+
+export const rgb = (value: string) => {
+	const n = parseInt(value.slice(1), 16)
+	return new THREE.Vector3((n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255)
+}
+
+/** Seeded so every visitor walks through the same valley. */
+export function random(seed: number) {
+	let s = seed >>> 0
+	return () => {
+		s = (s + 0x6d2b79f5) >>> 0
+		let t = Math.imul(s ^ (s >>> 15), 1 | s)
+		t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+	}
+}
+
+const lattice = (() => {
+	const next = random(77)
+	return Float32Array.from({ length: 65536 }, next)
+})()
+const cell = (x: number, y: number) => lattice[((y & 255) << 8) | (x & 255)]
+
+export function noise(x: number, y: number) {
+	const ix = Math.floor(x), iy = Math.floor(y)
+	const fx = x - ix, fy = y - iy
+	const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy)
+	return lerp(lerp(cell(ix, iy), cell(ix + 1, iy), u), lerp(cell(ix, iy + 1), cell(ix + 1, iy + 1), u), v)
+}
+
+export function fbm(x: number, y: number, octaves = 4) {
+	let sum = 0, amp = .5, total = 0
+	for (let i = 0; i < octaves; i++) {
+		sum += noise(x, y) * amp
+		total += amp
+		x = x * 2.03 + 17.1
+		y = y * 2.03 + 9.7
+		amp *= .5
+	}
+	return sum / total
+}

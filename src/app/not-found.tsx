@@ -2,14 +2,11 @@ import { ArrowLeft } from "lucide-react"
 
 export default function NotFound() {
 	return (
-		<main className="hero" id="main">
+		<main className="lost" id="main">
 			<title>Page not found — mohiwalla</title>
-			<div className="landscape" aria-hidden="true" />
-			<div className="intro frame">
-				<h1>Lost in the hills?</h1>
-				<p>404. I couldn’t find that page.</p>
-				<a href="/" className="button"><ArrowLeft size={20} /> Back home</a>
-			</div>
+			<h1>Lost in the hills?</h1>
+			<p className="lead">There’s nothing at this address.</p>
+			<a href="/" className="button"><ArrowLeft aria-hidden="true" /> Back home</a>
 		</main>
 	)
 }

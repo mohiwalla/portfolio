@@ -15,7 +15,7 @@ export function useDaylight() {
 	function settle(dark: boolean) {
 		target.current = dark
 		setNight(dark)
-		document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#170f15" : "#86c6fa")
+		document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#1f1029" : "#7cc0fa")
 		try {
 			localStorage.setItem("mohiwalla-night", String(dark))
 		} catch {

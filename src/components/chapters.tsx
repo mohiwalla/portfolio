@@ -313,6 +313,7 @@ export function Ridge() {
 		return () => cancelAnimationFrame(frame)
 	}, [mode, world])
 	const jump = () => { world?.ridge.jump(); setMode(world?.ridge.mode ?? "demo") }
+	const duck = (down: boolean) => world?.ridge.duck(down)
 	return (
 		<Chapter at={4} id="dino" side="ridge" pins={<div className="score" hidden={mode === "demo"}>
 			<output ref={score}>00000</output>
@@ -320,12 +321,17 @@ export function Ridge() {
 		</div>}>
 			<h2 id="dino-title">Dino 3D</h2>
 			<p className="lead">Chrome’s offline dinosaur, rebuilt one voxel at a time.</p>
-			<p className="wide-only">The jumps follow the original step for step. This is a pocket version. The full game has moving cameras and a leaderboard.</p>
+			<p className="wide-only">This is a pocket version. The full game has moving cameras, ranked runs and a leaderboard.</p>
 			<div className="row">
-				<Button className="press" onClick={jump}>{mode === "demo" ? "Take over" : mode === "over" ? "Run again" : "Jump"}</Button>
-				<Out href="https://dino.mohiwalla.com/">Play the full game</Out>
+				{/* Mid-run a press jumps at once instead of on release. Starting waits for the click: it changes
+				    this row, and a finger still down would land on whatever moved under it. */}
+				<Button className="press" data-game="" onPointerDown={e => { if (e.button === 0 && mode === "play") jump() }} onClick={e => { if (mode !== "play" || e.detail === 0) jump() }}>{mode === "demo" ? "Take over" : mode === "over" ? "Run again" : "Jump"}</Button>
+				{mode === "play" && <Button className="press quiet" data-game="" style={{ touchAction: "none" }}
+					onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); duck(true) }}
+					onPointerUp={() => duck(false)} onPointerCancel={() => duck(false)} onContextMenu={e => e.preventDefault()}>Duck</Button>}
+				{mode !== "play" && <Out href="https://dino.mohiwalla.com/">Play the full game</Out>}
 			</div>
-			<small>{mode === "demo" ? "Autopilot is running. Space or a tap takes over." : "Space or tap to jump."}</small>
+			<small>{mode === "demo" ? "Autopilot is running. Space or a tap takes over." : <><span className="keys-only">Space to jump, hold ↓ to duck. Esc hands it back.</span><span className="touch-only">Tap to jump. Swipe down and hold to duck.</span></>}</small>
 		</Chapter>
 	)
 }

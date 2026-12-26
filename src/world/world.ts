@@ -80,7 +80,7 @@ export class World {
 	private shadow = new THREE.WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, { ...FLAT, depthTexture: new THREE.DepthTexture(SHADOW_SIZE, SHADOW_SIZE, THREE.UnsignedIntType) })
 	private glowA = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, generateMipmaps: false })
 	private glowB = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, generateMipmaps: false })
-	private ease = { x: 0, y: 0, brush: 0 }
+	private ease = { x: 0, y: 0, brush: 0, play: 0 }
 	private view = { w: 1, h: 1, ratio: 1, tall: false }
 	private lawns: THREE.Mesh<THREE.InstancedBufferGeometry>[] = []
 	private ripple = 0
@@ -217,7 +217,7 @@ export class World {
 		cat.root.position.set(1.95, height(1.95, .3), .3)
 		cat.root.rotation.y = -.25
 		this.works.root.scale.x = -1
-		scene.add(kamal.root, cat.root, this.mill.root, this.light.root, this.works.root, this.camp.root, this.ridge.root, this.flock.root, this.stars.root, dry(motes(150)))
+		scene.add(kamal.root, cat.root, this.mill.root, this.light.root, this.works.root, this.camp.root, this.ridge.root, dry(this.ridge.country), this.flock.root, this.stars.root, dry(motes(150)))
 		scene.updateMatrixWorld()
 
 		// Simple stand-ins catch the pointer. Real meshes would be slower and fussier.
@@ -399,6 +399,7 @@ export class World {
 		// The pointer moves the camera itself, so depth stays consistent everywhere.
 		camera.position.copy(shot.eye).addScaledVector(right, ease.x * sway)
 		camera.position.y -= ease.y * .4 * sway
+		if (this.ridge.shake > 0) camera.position.y += Math.sin(this.time * 70) * this.ridge.shake * this.ridge.shake * .3 * still
 		const look = this._look.copy(shot.aim).addScaledVector(right, ease.x * .3 * sway)
 		const inSky = smooth(4.6, 5, this.at) * smooth(5.4, 5, this.at)
 		if (inSky > 0) look.sub(shot.eye).applyAxisAngle(UP, -this.pan.at * inSky).add(shot.eye)
@@ -417,7 +418,9 @@ export class World {
 
 		mixer.uFogAmount.value = shot.fog
 		mixer.uRays.value = shot.rays * (1 - this.night) * smooth(-.05, .05, sky.uSun.value.y)
-		mixer.uMist.value.set(shot.mist[0], shot.mist[1], shot.mist[2], 0)
+		// The words step aside during a run, and so does the mist behind them.
+		ease.play = damp(ease.play, Number(this.ridge.mode === "play" && !this.view.tall), 5, dt)
+		mixer.uMist.value.set(shot.mist[0], shot.mist[1] * (1 - ease.play), shot.mist[2], 0)
 		// Mist takes the color of the sky behind the words, so ink always reads on it.
 		const mist = mixer.uMistColor.value.lerpVectors(sky.uSky.value[2], sky.uFog.value, .4)
 		mist.lerp(MIST_DAY, .68 * (1 - smooth(.2, .7, this.night))).multiplyScalar(lerp(1, .42, smooth(.2, 1, this.night)))
@@ -455,7 +458,9 @@ export class World {
 			if (this.at < 3.4 || this.at > 5.4 || this.light.voice > .01) this.light.update(this.time, step)
 			if ((this.at > 1.8 && this.at < 4.2) || this.at > 5.4 || this.works.demand > .01) this.works.update(this.time, step)
 			this.flock.update(this.time, step)
-			if (Math.abs(this.at - 4) < 1) this.ridge.update(step)
+			// Asking to play is asking for motion, even with reduced motion on.
+			this.ridge.narrow = this.view.tall
+			if (Math.abs(this.at - 4) < 1) this.ridge.update(this.ridge.mode === "demo" ? step : dt)
 		}
 		this.stars.seen = smooth(4.5, 4.85, this.at) * smooth(5.6, 5.25, this.at)
 		if (this.stars.seen > 0 || this.stars.root.visible) this.stars.update(dt)

@@ -96,6 +96,15 @@ test("night survives a reload and the cat can be petted", async ({ page }) => {
 	await expect(page.getByText("The real founder.")).toBeVisible()
 })
 
+test("tapping Take over starts the run and stays on the page", async ({ page, isMobile }) => {
+	test.skip(!isMobile, "Uses touch")
+	await arrive(page, "dino")
+	await page.getByRole("button", { name: "Take over" }).tap()
+	await expect(page.getByRole("button", { name: "Duck" })).toBeVisible()
+	expect(page.context().pages()).toHaveLength(1)
+	expect(await page.evaluate(() => document.activeElement?.closest("a"))).toBeNull()
+})
+
 test("the menu opens, closes with Escape and travels", async ({ page, isMobile }) => {
 	test.skip(!isMobile, "The links are always visible on wide screens")
 	await arrive(page)
@@ -204,18 +213,47 @@ test.describe("with motion", () => {
 		await expect(page.locator("html")).toHaveAttribute("data-tone", "dark", { timeout: 12_000 })
 	})
 
-	test("Space plays the dinosaur without scrolling the page", async ({ page }) => {
+	test("the dinosaur jumps, ducks and never lets the page scroll away", async ({ page }) => {
 		// Arrive with a button from the previous chapter still focused.
 		await arrive(page, "prox")
 		await page.getByRole("button", { name: "Hold to burn tokens" }).click()
 		await page.mouse.move(700, 600)
 		await page.mouse.wheel(0, 760)
 		await expect(page.locator("#dino .panel")).toHaveAttribute("data-on", "")
-		await expect.poll(() => page.evaluate(() => scrollY - document.getElementById("dino")!.offsetTop)).toBe(0)
-		const before = await page.evaluate(() => scrollY)
-		await page.keyboard.press("Space")
+		const off = () => page.evaluate(() => Math.round(scrollY - document.getElementById("dino")!.offsetTop))
+		await expect.poll(off, { timeout: 12_000 }).toBe(0)
+		// Clicking leaves the button focused. The keys must still belong to the game.
+		await page.getByRole("button", { name: "Take over" }).click()
 		await expect(page.locator(".score output")).toBeVisible()
+		await page.keyboard.down("ArrowDown")
+		await page.waitForTimeout(400)
+		await page.keyboard.up("ArrowDown")
+		await page.keyboard.press("Space")
+		expect(await off()).toBe(0)
 		await expect(page.getByRole("button", { name: "Run again" })).toBeVisible({ timeout: 40_000 })
-		expect(await page.evaluate(() => scrollY)).toBe(before)
+		expect(await off()).toBe(0)
+		await page.keyboard.press("Escape")
+		await expect(page.getByRole("button", { name: "Take over" })).toBeVisible()
+	})
+
+	test("the land behind the dinosaur moves", async ({ page }) => {
+		await arrive(page, "dino")
+		// A band of hills and mountains above the ridge and clear of the words, clouds and sun.
+		const hills = { x: 960, y: 560, width: 460, height: 100 }
+		const first = await page.screenshot({ clip: hills })
+		await page.waitForTimeout(700)
+		const { changed } = await page.evaluate(async ([a, b]) => {
+			const read = async (data: string) => {
+				const image = await createImageBitmap(await (await fetch("data:image/png;base64," + data)).blob())
+				const canvas = new OffscreenCanvas(image.width, image.height), ctx = canvas.getContext("2d")!
+				ctx.drawImage(image, 0, 0)
+				return ctx.getImageData(0, 0, image.width, image.height).data
+			}
+			const [from, to] = await Promise.all([read(a), read(b)])
+			let moved = 0
+			for (let i = 0; i < from.length; i += 4) if (Math.abs(from[i] - to[i]) + Math.abs(from[i + 1] - to[i + 1]) > 24) moved++
+			return { changed: moved / (from.length / 4) }
+		}, [first.toString("base64"), (await page.screenshot({ clip: hills })).toString("base64")])
+		expect(changed).toBeGreaterThan(.12)
 	})
 })

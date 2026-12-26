@@ -131,13 +131,14 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 			still.addEventListener("change", calm)
 			calls.push(() => still.removeEventListener("change", calm))
 			world.ridge.onjump = () => sound.jump()
+			world.ridge.onpoint = () => sound.tick()
 			world.ridge.oncrash = () => { sound.crash(); bus.emit("crash") }
 
 			const busy = (e: Event) => (e.target as Element).closest?.("a, button, input, textarea, label, [data-solid]")
 			const skyBusy = (e: Event) => (e.target as Element).closest?.("a, button:not(.star), input, textarea, label, [data-solid]")
 			let hovering: string | null = null, moved = false, pressed: string | null = null
 			let sky: { x: number; y: number; pan: number; moved: boolean } | null = null
-			let justDraggedSky = false
+			let justDraggedSky = false, swipe: number | null = null
 			const endSky = () => {
 				if (!sky) return
 				if (sky.moved) {
@@ -159,6 +160,7 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 				world.pointer.over = e.pointerType === "mouse" && !busy(e)
 				world.peel = e.clientX / innerWidth
 				moved = true
+				if (swipe !== null) world.ridge.duck(e.clientY - swipe > 22)
 				if (sky && world.at > 4.6 && world.at < 5.4) {
 					if (!sky.moved && Math.hypot(e.clientX - sky.x, e.clientY - sky.y) > 5) {
 						sky.moved = true
@@ -189,7 +191,14 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 				world.pointer.y = e.clientY / innerHeight * 2 - 1
 				world.peel = e.clientX / innerWidth
 				dirty = Math.max(dirty, 2)
-				if (chapter === 4) { world.ridge.jump(); bus.emit("run"); return }
+				if (chapter === 4) {
+					// A swipe on a phone may only be scrolling past. Wait for a real tap before taking over.
+					if (e.pointerType === "touch" && world.ridge.mode !== "play") return
+					swipe = e.pointerType === "touch" ? e.clientY : null
+					world.ridge.jump()
+					bus.emit("run")
+					return
+				}
 				const hit = world.pick()
 				if (hit.target === "key" && hit.key) { pressed = hit.key; world.room.press(hit.key); sound.key(); bus.emit("key", hit.key) }
 				if (hit.target === "power") { world.room.toggle(); sound.power(world.room.on); bus.emit("power", world.room.on) }
@@ -198,10 +207,16 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 				if (hit.target === "leaf") world.room.rustle(1)
 				if (hit.target === "lake" && hit.point) { world.splash(hit.point.x, hit.point.z); sound.drop() }
 			})
-			listen("pointerup", () => { endSky(); if (pressed) { world.room.release(pressed); pressed = null; dirty = Math.max(dirty, 30) } })
-			listen("pointercancel", endSky)
+			const endSwipe = () => { if (swipe !== null) { swipe = null; world.ridge.duck(false) } }
+			listen("pointerup", () => { endSky(); endSwipe(); if (pressed) { world.room.release(pressed); pressed = null; dirty = Math.max(dirty, 30) } })
+			listen("pointercancel", () => { endSky(); endSwipe() })
 			listen("click", e => {
 				dirty = Math.max(dirty, 20)
+				if (current().chapter === 4 && !busy(e) && world.ridge.mode !== "play" && (e as PointerEvent).pointerType === "touch") {
+					world.ridge.jump()
+					bus.emit("run")
+					return
+				}
 				if (busy(e) || current().chapter !== 0) return
 				const hit = world.pick()
 				if (hit.target === "cat") bus.emit("cat")
@@ -215,13 +230,20 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 			listen("keydown", e => {
 				const { chapter } = current()
 				const typing = (e.target as Element).matches?.("input, textarea")
-				if (chapter === 4 && !typing && !busy(e)) {
+				// The game's own buttons keep focus after a click. They must not swallow the keys or let the page scroll.
+				const own = (e.target as Element).closest?.<HTMLElement>("[data-game]")
+				const { ridge } = world
+				if (chapter === 4 && !typing && (own || !busy(e) || ridge.mode === "play") && !e.metaKey && !e.ctrlKey) {
 					if (["Space", "ArrowUp", "KeyW"].includes(e.code)) {
 						e.preventDefault()
-						if (!e.repeat) { world.ridge.jump(); bus.emit("run") }
-					} else if (["ArrowDown", "KeyS"].includes(e.code)) {
+						own?.blur()
+						if (!e.repeat) { ridge.jump(); bus.emit("run") }
+					} else if (["ArrowDown", "KeyS"].includes(e.code) && ridge.mode !== "demo") {
 						e.preventDefault()
-						world.ridge.duck(true)
+						ridge.duck(ridge.mode === "play")
+					} else if (e.code === "Escape" && ridge.mode !== "demo") {
+						ridge.leave()
+						bus.emit("leave")
 					}
 				}
 				if (chapter === LAST) {
@@ -236,14 +258,14 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 				else world.room.release(e.code)
 				dirty = Math.max(dirty, 30)
 			})
-			listen("blur", () => { world.room.releaseAll(); dirty = Math.max(dirty, 30) })
+			listen("blur", () => { world.ridge.duck(false); world.room.releaseAll(); dirty = Math.max(dirty, 30) })
 
 			const terminal = document.querySelector<HTMLElement>(".terminal")
 			const labels = Array.from(document.querySelectorAll<HTMLElement>(".pass"))
 			const cat = document.querySelector<HTMLElement>(".walker")
 			const clock = document.querySelector<HTMLElement>(".clock")
 			let last = performance.now(), chapter = -1, tone = "", shown = "", beat = 0, step = 0
-			let smoothFrames = 0, opened = false
+			let smoothFrames = 0, opened = false, wasPlaying = false
 			const readyAt = performance.now()
 			let prevDark = -1, prevGoal = -1, prevPan = 0, prevPeel = -1
 			let prevTermCss = "", prevCatLeft = "", prevCatFrame = "", prevCatFace = ""
@@ -266,7 +288,9 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 					dirty = Math.max(dirty, 2)
 				}
 				// In reduced-motion mode, only re-render when state changes (0% idle GPU/CPU).
-				if (world.calm && dirty <= 0 && !moved) return
+				const playing = world.ridge.mode === "play"
+				if (playing !== wasPlaying) { root.toggleAttribute("data-playing", playing); wasPlaying = playing; dirty = Math.max(dirty, 40) }
+				if (world.calm && dirty <= 0 && !moved && !playing) return
 				if (world.calm) dirty--
 
 				world.goal = nextGoal
@@ -371,6 +395,7 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 			clearTimeout(resting)
 			document.body.style.cursor = ""
 			delete root.dataset.dragging
+			root.removeAttribute("data-playing")
 			delete root.dataset.valley
 			calls.reverse().forEach(undo => undo())
 			publish({ world: null, status: "loading", chapter: 0 })

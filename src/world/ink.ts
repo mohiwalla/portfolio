@@ -24,6 +24,8 @@ export const shared = {
 	uRight: { value: new THREE.Vector3(1, 0, 0) },
 	uClip: { value: -1e4 },
 	uGrow: { value: 1 },
+	/** How far the dinosaur has run. Everything in the lane slides by this much. */
+	uRun: { value: 0 },
 	uLampPos: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4(0, -999, 0, 1)) },
 	uLampCol: { value: Array.from({ length: LAMPS }, () => new THREE.Vector3()) },
 	uLampCount: { value: LAMPS },
@@ -37,7 +39,7 @@ export const GROUND = 440
 const common = /* glsl */ `
 precision highp float;
 precision highp int;
-uniform float uTime, uNight, uShadowOn, uClip, uGrow, uShadowSize;
+uniform float uTime, uNight, uShadowOn, uClip, uGrow, uShadowSize, uRun;
 uniform int uLampCount;
 uniform vec3 uLight, uLit, uShade, uEye, uRight;
 uniform sampler2D uShadow, uNoise, uGround;
@@ -52,6 +54,8 @@ float hash(vec2 p) {
 	return fract((q.x + q.y) * q.z);
 }
 vec4 ground(vec2 xz) { return texture(uGround, xz / ${GROUND.toFixed(1)} + .5); }
+/** 1 on the ridge, where the ground is a treadmill. The land there is the same all along z, so sliding it is seamless. */
+float lane(vec2 p) { return step(106., p.x) * step(p.x, 186.) * step(-32., p.y) * step(p.y, 60.); }
 vec2 wind(vec3 p) {
 	float gust = texture(uNoise, p.xz * .006 + uTime * vec2(.021, .012)).r;
 	float ripple = sin(uTime * 2.3 + p.x * .9 + p.z * .7) * .5 + sin(uTime * 3.7 + p.x * 2.1) * .2;

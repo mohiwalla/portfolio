@@ -61,11 +61,15 @@ export function height(x: number, z: number) {
 
 	// The ridge is long and thin. Its crest is level so a dinosaur can run it.
 	const rdz = Math.abs(z - ridge.z)
-	if (rdz < 82) {
-		const rdxApprox = Math.abs(x - ridge.x)
-		if (rdxApprox < 28) {
-			const along = 1 - smooth(46, 82, rdz)
-			const across = 1 - smooth(1.6, 27, Math.abs(x - ridge.x - (noise(z * .04, 3) - .5) * 1.2))
+	// Beyond it the ground stays low. The hills on that side are the moving ones in lane.ts.
+	if (x > 150 && rdz < 190 && h > 9) h = lerp(h, 9, smooth(150, 168, x) * (1 - smooth(140, 190, rdz)))
+	if (rdz < 76) {
+		const rdx = Math.abs(x - ridge.x)
+		if (rdx < 46) {
+			// Nothing here may vary with z, or the grass sliding past would give the trick away.
+			const along = 1 - smooth(47, 76, rdz)
+			h = lerp(h, 8, along * (1 - smooth(30, 46, rdx)))
+			const across = 1 - smooth(1.6, 27, rdx)
 			h = lerp(h, 21, along * across * across)
 		}
 	}
@@ -270,11 +274,11 @@ const vec3 DIRT[5] = vec3[5](vec3(.255,.145,.169), vec3(.439,.255,.200), vec3(.6
 const vec3 ROCK[5] = vec3[5](vec3(.165,.176,.286), vec3(.286,.302,.408), vec3(.455,.455,.518), vec3(.659,.635,.620), vec3(.867,.827,.745));
 const vec3 WOOD[5] = vec3[5](vec3(.039,.161,.224), vec3(.063,.259,.267), vec3(.114,.384,.294), vec3(.243,.525,.302), vec3(.471,.663,.318));
 /** A carpet of far trees, drawn as staggered triangles on the slope. */
-float forest(vec3 w, float span, float tall) {
+float woods(float along, float y_, float tall) {
 	float l = 0.;
 	for (int i = 0; i < 2; i++) {
-		float v = w.y / tall + float(i) * .5, row = floor(v);
-		float u = atan(w.z + 40., w.x) * span + hash(vec2(row, float(i) + 3.)) * 9.;
+		float v = y_ / tall + float(i) * .5, row = floor(v);
+		float u = along + hash(vec2(row, float(i) + 3.)) * 9.;
 		float h = hash(vec2(floor(u), row + float(i) * 57.));
 		float x = fract(u) - .5, y = fract(v);
 		float body = (1. - y * (.8 + h * .35)) * .56 - abs(x);
@@ -283,6 +287,7 @@ float forest(vec3 w, float span, float tall) {
 	}
 	return l;
 }
+float forest(vec3 w, float span, float tall) { return woods(atan(w.z + 40., w.x) * span, w.y, tall); }
 float meadowLevel(vec3 w, vec3 n, float drift) {
 	return level(w, n, .25) + (drift - .5) * .56 - .1;
 }
@@ -320,12 +325,15 @@ export function terrain() {
 		tools: meadow,
 		frag: /* glsl */ `
 		vec4 g = ground(vW.xz);
-		float fine = texture(uNoise, vW.xz * .045).b;
-		float speck = texture(uNoise, vW.xz * .31).a;
-		vec3 bumped = normalize(n + vec3(fine - .5, 0., texture(uNoise, vW.zx * .05).b - .5) * .5);
+		float run = lane(vW.xz);
+		vec2 at = vW.xz + vec2(0., uRun * run);
+		if (run > .5) g.a = mix(g.a, texture(uNoise, at * .013).r, smoothstep(106., 120., vW.x));
+		float fine = texture(uNoise, at * .045).b;
+		float speck = texture(uNoise, at * .31).a;
+		vec3 bumped = normalize(n + vec3(fine - .5, 0., texture(uNoise, at.yx * .05).b - .5) * .5);
 		float away = length(vW - uEye);
 		float l = meadowLevel(vW, bumped, g.a) + (speck - .5) * .16 - .2 * smoothstep(40., 110., away);
-		float high = smoothstep(9., 17., vW.y + fine * 6.) * step(52., length(vW.xz - vec2(7., 1.)));
+		float high = smoothstep(9., 17., vW.y + fine * 6.) * step(52., length(vW.xz - vec2(7., 1.))) * (1. - run);
 		if (high > .5) l = level(vW, bumped, .2) + forest(vW, 58., 4.4) * mix(.35, .8, smoothstep(50., 130., away)) - .06;
 		float q = steps(l, 5.);
 		vec3 c = pick(GRASS, q);
@@ -363,7 +371,10 @@ export function range() {
 			const crag = 1 - Math.abs(fbm(x * .0052 + 11, z * .0052 + 5, 5) * 2 - 1)
 			const base = r < 3 ? Math.min(sampleHeight(x, z), 60) - 7 : 0
 			positions[p++] = x
-			positions[p++] = Math.max(base, -16 + t * 26 + crag * crag * crag * (20 + t * 138) + fbm(x * .02, z * .02, 3) * 16) * rScale
+			// Leave the view behind the ridge open for the mountains that move.
+			const angle = Math.abs(Math.atan2(z, x))
+			const tall = Math.max(base, -16 + t * 26 + crag * crag * crag * (20 + t * 138) + fbm(x * .02, z * .02, 3) * 16) * rScale
+			positions[p++] = lerp(Math.min(tall, 2), tall, smooth(.66, .92, angle))
 			positions[p++] = z
 		}
 	}
@@ -465,6 +476,14 @@ type Field = { count: number; size: number; tall: number; wide: number; blades: 
 const field = { uFocus: { value: new THREE.Vector2() } }
 export const focus = field.uFocus.value
 
+/** Wraps a plant around the camera. In the lane it also slides with the run; plants that would double up there step out. */
+const slide = /* glsl */ `
+vec2 slide(vec2 cell, vec2 focus, float S) {
+	vec2 rest = mod(cell - focus, S) + focus - S * .5;
+	vec2 ran = mod(cell - vec2(0., uRun) - focus, S) + focus - S * .5;
+	return lane(ran) > .5 ? ran : lane(rest) > .5 ? focus + S : rest;
+}`
+
 /**
  * A lawn that never runs out. Tufts live on a wrapped square around the camera
  * and read the ground texture to find their height, so nothing is stored per place.
@@ -502,13 +521,15 @@ export function grass({ count, size, tall, wide, blades, from }: Field, seed: nu
 		head: `uniform vec2 uFocus;
 		uniform vec4 uField;
 		attribute vec4 seed;
-		varying vec3 vRoot; varying vec3 vSoil; varying vec2 vMix;`,
+		varying vec3 vRoot; varying vec3 vSoil; varying vec2 vMix;
+		${slide}`,
 		vert: /* glsl */ `
 		float S = uField.x;
-		vec2 at = mod(seed.xy * S - uFocus, S) + uFocus - S * .5;
+		vec2 at = slide(seed.xy * S, uFocus, S);
 		float rad = length(at - uFocus);
 		if (rad >= S * .5) { gl_Position = vec4(2., 2., 2., 1.); return; }
 		vec4 g = ground(at);
+		if (lane(at) > .5) g.a = mix(g.a, texture(uNoise, (at + vec2(0., uRun)) * .013).r, smoothstep(106., 120., at.x));
 		if (g.g <= .05 || seed.z * .5 >= g.g) { gl_Position = vec4(2., 2., 2., 1.); return; }
 		vRoot = vec3(at.x, g.r, at.y);
 		vec4 rootClip = projectionMatrix * viewMatrix * vec4(vRoot, 1.);
@@ -558,10 +579,11 @@ export function flowers(count: number, size: number) {
 		uniforms: field,
 		head: `uniform vec2 uFocus;
 		attribute vec4 seed;
-		varying vec4 vSeed;`,
+		varying vec4 vSeed;
+		${slide}`,
 		vert: /* glsl */ `
 		float S = ${size.toFixed(1)};
-		vec2 at = mod(seed.xy * S - uFocus, S) + uFocus - S * .5;
+		vec2 at = slide(seed.xy * S, uFocus, S);
 		float rad = length(at - uFocus);
 		if (rad >= S * .5) { gl_Position = vec4(2., 2., 2., 1.); return; }
 		vec4 g = ground(at);
@@ -571,7 +593,7 @@ export function flowers(count: number, size: number) {
 		if (rootClip.w <= 0. || abs(rootClip.x) > rootClip.w * 1.15 || abs(rootClip.y) > rootClip.w * 1.2) {
 			gl_Position = vec4(2., 2., 2., 1.); return;
 		}
-		float patchy = texture(uNoise, at * .031).r;
+		float patchy = texture(uNoise, (at + vec2(0., uRun * lane(at))) * .031).r;
 		float keep = step(seed.z, smoothstep(.44, .74, patchy) * .85) * (1. - smoothstep(S * .36, S * .5, rad)) * uGrow * smoothstep(5., 8., distance(at, uEye.xz));
 		if (keep <= .001) { gl_Position = vec4(2., 2., 2., 1.); return; }
 		float stem = .16 + seed.w * .26;

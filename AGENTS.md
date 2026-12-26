@@ -27,6 +27,14 @@
 - Check `SHOTS` in both framings after moving anything in `PLACES`. Upright
   screens use `tall`, and trees are kept out of the shots by `clear()` in
   `src/world/trees.ts`.
+- The dinosaur stands still and the land moves. `uRun` slides grass, soil and trees
+  inside `lane()` (ink.ts), and `lane.ts` moves the hills. The ridge must stay the
+  same height all along z, and nothing static may be tall behind it, or the
+  illusion breaks. Kamal noticed at once when the background stood still.
+- Don't let the game's buttons change layout on pointer down. The tap then lands
+  on whatever moved under the finger, which once opened an outside link.
+- Never share scratch math objects between things that animate. A leftover leaf
+  rotation once tipped over every key that was pressed.
 - Keep `World.warm()`. It compiles and draws everything once behind the splash.
   Without it the first visit to a chapter froze for up to 380 ms on an M4 while
   shaders compiled.

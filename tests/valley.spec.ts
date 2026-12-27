@@ -198,17 +198,55 @@ test.describe("with motion", () => {
 		await expect(page.locator(".walker")).toBeVisible()
 	})
 
-	test("scrolling always settles on a place, in both directions", async ({ page }) => {
-		await arrive(page)
-		const stop = async (id: string) => {
-			const top = await page.locator("#" + id).evaluate(e => (e as HTMLElement).offsetTop)
-			await expect.poll(() => page.evaluate(() => Math.round(scrollY)), { timeout: 12_000 }).toBe(top)
+	/** A hard trackpad flick: a quick push, then over a second of fading momentum. */
+	const flick = (page: Page, direction = 1) => page.evaluate(async direction => {
+		const target = document.elementFromPoint(700, 600)!
+		const send = async (size: number) => {
+			target.dispatchEvent(new WheelEvent("wheel", { deltaY: size * direction, bubbles: true, cancelable: true }))
+			await new Promise(done => setTimeout(done, 16))
 		}
+		for (const size of [6, 30, 80, 140, 160]) await send(size)
+		for (let size = 150; size > 1; size *= .955) await send(size)
+	}, direction)
+	const place = (page: Page) => page.evaluate(() => {
+		const chapters = Array.from(document.querySelectorAll<HTMLElement>(".chapter"))
+		return chapters.find(chapter => Math.abs(chapter.offsetTop - scrollY) < 2)?.id ?? "between"
+	})
+
+	test("one flick is one flight, however hard, and it takes its time", async ({ page }) => {
+		await arrive(page)
+		const start = Date.now()
+		await flick(page)
+		await expect.poll(() => place(page), { timeout: 15_000 }).toBe("work")
+		expect(Date.now() - start).toBeGreaterThan(3000)
+		await expect(page.locator("#work .panel")).toHaveAttribute("data-on", "")
+		// The tail of the flick must not start another flight.
+		await page.waitForTimeout(700)
+		expect(await place(page)).toBe("work")
+		// Changing your mind halfway turns the camera round.
+		await page.keyboard.press("PageDown")
+		await page.waitForTimeout(1500)
+		expect(await place(page)).toBe("between")
+		await flick(page, -1)
+		await expect.poll(() => place(page), { timeout: 15_000 }).toBe("work")
+	})
+
+	test("a gentle scroll and a dragged scrollbar still end at a place", async ({ page }) => {
+		await arrive(page)
 		await page.mouse.move(700, 600)
-		await page.mouse.wheel(0, 760)
-		await stop("work")
-		await page.mouse.wheel(0, -640)
-		await stop("top")
+		for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 5)
+		await expect.poll(() => place(page), { timeout: 15_000 }).toBe("work")
+		await page.evaluate(() => scrollTo(0, (document.getElementById("yap")!.offsetTop + document.getElementById("prox")!.offsetTop) / 2))
+		await expect.poll(() => place(page), { timeout: 15_000 }).toBe("prox")
+	})
+
+	test("scrolling on from the desk loops back to the hill", async ({ page }) => {
+		await arrive(page, "contact")
+		await flick(page)
+		await expect.poll(() => place(page), { timeout: 15_000 }).toBe("top")
+		await expect(page.locator("#top .panel")).toHaveAttribute("data-on", "")
+		await flick(page)
+		await expect.poll(() => place(page), { timeout: 15_000 }).toBe("work")
 	})
 
 	test("the sun can be pulled down, and a cancelled drag puts it back", async ({ page }) => {

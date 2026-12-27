@@ -35,6 +35,12 @@
   on whatever moved under the finger, which once opened an outside link.
 - Never share scratch math objects between things that animate. A leftover leaf
   rotation once tipped over every key that was pressed.
+- One scroll plays one whole flight at its own pace, whatever its speed. Kamal
+  asked for this after a fast snap hid that the valley is one connected place.
+  Durations come from distance and turning in `path.ts`; `src/lib/journey.ts`
+  plays them and ignores trackpad momentum.
+- Scrolling on from the desk dives through the screen and jumps to the top. The
+  first and last entries in `SHOTS` must frame the same view or the cut shows.
 - Keep `World.warm()`. It compiles and draws everything once behind the splash.
   Without it the first visit to a chapter froze for up to 380 ms on an M4 while
   shaders compiled.

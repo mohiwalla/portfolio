@@ -26,7 +26,8 @@ The tests build the site and use a preview server on port 4193. They cover every
 | Path | What it does |
 | --- | --- |
 | `src/components/chapters.tsx` | The words, links and demos for each place |
-| `src/components/stage.tsx` | Scrolling, pointer and keyboard input, and the frame loop |
+| `src/lib/journey.ts` | Turns a scroll, swipe or key into one flight |
+| `src/components/stage.tsx` | Pointer and keyboard input, and the frame loop |
 | `index.html`, `src/lib/splash.ts` | The splash, and how it turns into the logo |
 | `src/world/path.ts` | Camera stops, framing for wide and upright screens, and the hour at each stop |
 | `src/world/world.ts` | The renderer and everything that updates each frame |

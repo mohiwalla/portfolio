@@ -2,7 +2,8 @@ import * as THREE from "three"
 import { cat, kamal } from "./friends"
 import { shared, type Ink } from "./ink"
 import { flowers, focus, grass, groundTexture, height, lake, noiseTexture, PLACES, range, RIPPLES, terrain, water } from "./land"
-import { pose } from "./path"
+import { pose, SHOTS } from "./path"
+export * as path from "./path"
 import { camp, flock, lighthouse, mill, motes, waterworks } from "./places"
 import { lens, mixer, passes } from "./post"
 import { ridge } from "./ridge"
@@ -51,6 +52,8 @@ export class World {
 	night = 0
 	hour = 8.6
 	pull = 0
+	/** 0 at the desk, 1 back on the hill. Closes the loop through the computer screen. */
+	dive = 0
 	/** Reduced motion: cut between chapters and hold still. */
 	calm = false
 	anchors: Anchor[] = []
@@ -375,8 +378,14 @@ export class World {
 		this.at = this.calm ? Math.round(this.goal) : damp(this.at, this.goal, 6.5, dt)
 		if (Math.abs(this.at - this.goal) < .0004) this.at = this.goal
 		const shot = pose(this.at, this.view.tall)
-		this.pull = shot.pull
+		const dive = this.calm ? 0 : smooth(0, 1, this.dive)
+		this.pull = shot.pull * (1 - dive)
 		this.fit()
+		// The dive ends on the very frame the hill begins with.
+		if (dive > 0) {
+			shot.day = lerp(shot.day, SHOTS[0].day + 24, dive)
+			shot.dark = lerp(shot.dark, SHOTS[0].dark, dive)
+		}
 		// Take the short way round the clock, so pulling the sun down really sets it.
 		this.hour = lerp(shot.day - Math.round((shot.day - shot.dark) / 24) * 24, shot.dark, this.dark)
 		setHour(this.hour)
@@ -460,6 +469,7 @@ export class World {
 			this.flock.update(this.time, step)
 			// Asking to play is asking for motion, even with reduced motion on.
 			this.ridge.narrow = this.view.tall
+			this.ridge.awake = smooth(.2, .03, Math.abs(this.at - 4))
 			if (Math.abs(this.at - 4) < 1) this.ridge.update(this.ridge.mode === "demo" ? step : dt)
 		}
 		this.stars.seen = smooth(4.5, 4.85, this.at) * smooth(5.6, 5.25, this.at)

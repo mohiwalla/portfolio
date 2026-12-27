@@ -96,9 +96,19 @@ small { display: block; font-size: 14px; line-height: 1.4; }
 	height: 100svh;
 	pointer-events: none;
 	opacity: 0;
+	transition: opacity .18s;
 }
-.panel[data-chapter="0"] { opacity: 1; }
-.panel { display: flex; padding: 104px var(--gutter) 92px; will-change: opacity, transform; }
+[data-on]:is(.panel, .pins, .desk), html:not([data-valley]) .panel[data-chapter="0"] { opacity: 1; }
+/* Words are written on in blocks, line after line, and wiped off together. They never hang half faded. */
+.panel:not([data-on]) { transition: opacity 0s .3s; }
+[data-valley="ready"] .copy > * { animation: wipe .28s steps(8) forwards; }
+[data-valley="ready"] [data-on] .copy > * { animation: write .5s steps(14) backwards; }
+[data-valley="ready"] [data-on] .copy > :nth-child(2) { animation-delay: .08s; }
+[data-valley="ready"] [data-on] .copy > :nth-child(3) { animation-delay: .15s; }
+[data-valley="ready"] [data-on] .copy > :nth-child(n + 4) { animation-delay: .22s; }
+@keyframes write { from { clip-path: inset(-20% 100% -20% -5%); } to { clip-path: inset(-20% -5% -20% -5%); } }
+@keyframes wipe { from { clip-path: inset(-20% -5% -20% -5%); } to { clip-path: inset(-20% -5% -20% 105%); } }
+.panel { display: flex; padding: 104px var(--gutter) 92px; }
 .copy { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; width: min(100%, 440px); transition: color .3s; }
 .copy > .out { margin-top: 4px; }
 [data-on] .copy :is(a, button), .pins[data-on] :is(a, button), .desk[data-on] :is(a, button, textarea, form) { pointer-events: auto; }
@@ -243,6 +253,10 @@ small { display: block; font-size: 14px; line-height: 1.4; }
 .quest p { min-height: 6.1em; }
 .stepper { display: flex; gap: 6px; }
 
+/* The valley reads touches itself, so a fling can't skip past a place. Pinching still zooms. */
+@media (prefers-reduced-motion: no-preference) {
+	html[data-valley="ready"] body { touch-action: pinch-zoom; }
+}
 /* While a run is on, touches belong to the game. */
 html[data-playing] body, html[data-playing] body * { touch-action: none; }
 /* The dinosaur jumps through this space, so only the title and the keys stay. */

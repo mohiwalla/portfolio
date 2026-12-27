@@ -179,6 +179,8 @@ export function ridge() {
 		score: 0, best: 0, speed: 0, run: 0, shake: 0,
 		/** Upright screens see less of what's coming, so the run is slower there. */
 		narrow: false,
+		/** The land only starts to move once we arrive. From anywhere else it is an ordinary hillside. */
+		awake: 1,
 		get ducking() { return ducking },
 		onjump: null as null | (() => void), oncrash: null as null | (() => void), onpoint: null as null | (() => void),
 		jump() {
@@ -197,6 +199,7 @@ export function ridge() {
 		},
 		leave() { held = false; if (game.mode !== "demo") { game.best = Math.max(game.best, Math.floor(game.score)); game.mode = "demo" } },
 		update(dt: number) {
+			if (game.mode === "demo") dt *= game.awake
 			const running = game.mode !== "over", playing = game.mode === "play"
 			crash += dt
 			jumpBuffer = Math.max(0, jumpBuffer - dt)
@@ -252,9 +255,9 @@ export function ridge() {
 			}
 			squash = Math.max(0, squash - dt * 7)
 			const stride = Math.floor(ticks * .5) % 2
-			if (running && y === 0 && stride !== foot) { foot = stride; kick(1, 1) }
+			if (running && dt > 0 && y === 0 && stride !== foot) { foot = stride; kick(1, 1) }
 			const low = ducking && y === 0
-			dino.geometry = low ? (stride ? frames.duck1 : frames.duck2) : !running || y > 0 ? frames.idle : stride ? frames.run1 : frames.run2
+			dino.geometry = low ? (stride ? frames.duck1 : frames.duck2) : !running || y > 0 || (game.mode === "demo" && game.awake < .02) ? frames.idle : stride ? frames.run1 : frames.run2
 			body.position.set(0, y, START)
 			body.scale.set(1 + squash * .1, 1 - squash * .13, 1 + squash * .1)
 			body.rotation.z = running ? 0 : .1

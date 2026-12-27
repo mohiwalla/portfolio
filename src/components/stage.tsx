@@ -3,11 +3,11 @@ import type { Daylight } from "@/hooks/use-daylight"
 import { CHAPTERS, current, publish, setTraveller, sound } from "@/world/link"
 import { bus } from "@/lib/bus"
 import { openSplash } from "@/lib/splash"
+import { journey } from "@/lib/journey"
 
 const LAST = CHAPTERS.length - 1
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const ease = (t: number) => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2
-const smooth = (a: number, b: number, v: number) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
 
 // Begin loading the 3D valley chunk immediately when the module is evaluated,
 // in parallel with React's first render instead of waiting for useEffect.
@@ -26,8 +26,7 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 		const still = matchMedia("(prefers-reduced-motion: reduce)")
 		const sections = CHAPTERS.map(({ id }) => document.getElementById(id)!)
 		const panels = Array.from(document.querySelectorAll<HTMLElement>("[data-chapter]")).map(el => ({
-			el, at: Number(el.dataset.chapter), slide: el.dataset.slide !== undefined,
-			_op: "", _on: false, _ty: "",
+			el, at: Number(el.dataset.chapter), _on: false,
 		}))
 		const calls: (() => void)[] = []
 		const listen = <K extends keyof WindowEventMap>(name: K, run: (e: WindowEventMap[K]) => void, options?: AddEventListenerOptions) => {
@@ -46,7 +45,7 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 		}
 
 		// Travel. The page scrolls itself, so the address bar and back button stay honest.
-		let flight = 0, resting = 0, held = false, heading = 1, before = scrollY
+		let flight = 0
 		const halt = () => { cancelAnimationFrame(flight); flight = 0 }
 		function fly(to: number, length: number) {
 			halt()
@@ -61,23 +60,14 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 			}
 			flight = requestAnimationFrame(step)
 		}
+		/** Once the valley runs, it owns the pace of travel. */
+		let drive: ReturnType<typeof journey> | null = null
 		const go = (chapter: number) => {
-			const far = Math.abs(chapter - progress())
-			fly(tops[chapter], 900 + Math.min(4, far) * 750)
+			if (drive && !still.matches) drive.go(chapter)
+			else fly(tops[chapter], 900)
 			history.replaceState(null, "", chapter ? "#" + CHAPTERS[chapter].id : location.pathname)
 		}
 		setTraveller(go)
-
-		/** Never leave the camera halfway between two places. */
-		function settle() {
-			if (held || flight || still.matches) return
-			const p = progress(), i = Math.floor(p), f = p - i
-			const edge = i === LAST - 1 ? .965 : .79
-			if (f < .21 || f > edge) return
-			const next = heading > 0 ? f > .27 : f > .73
-			fly(tops[i + Number(next)], next === heading > 0 ? 1100 : 800)
-		}
-		const rest = () => { clearTimeout(resting); resting = window.setTimeout(settle, 170) }
 
 		measure()
 		// The sections exist only after React renders, so the browser can't jump to them itself.
@@ -86,14 +76,8 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 		listen("scroll", () => {
 			scrollY = window.scrollY
 			dirty = Math.max(dirty, 2)
-			if (Math.abs(scrollY - before) > 1) heading = Math.sign(scrollY - before)
-			before = scrollY
-			if (!flight) rest()
+			drive?.scrolled()
 		}, { passive: true })
-		listen("wheel", halt, { passive: true })
-		listen("touchstart", () => { held = true; halt() }, { passive: true })
-		listen("touchend", () => { held = false; rest() })
-		listen("touchcancel", () => { held = false; rest() })
 		listen("click", e => {
 			const link = (e.target as Element).closest?.<HTMLAnchorElement>('a[href^="#"], a[href^="/#"]')
 			const i = link ? CHAPTERS.findIndex(({ id }) => id === link.hash.slice(1)) : -1
@@ -107,7 +91,7 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 			if (panel && Math.abs(Number(panel.dataset.chapter) - progress()) > .4) go(Number(panel.dataset.chapter))
 		})
 
-		void loadWorld().then(async ({ World }) => {
+		void loadWorld().then(async ({ World, path }) => {
 			if (gone) return
 			const small = Math.min(innerWidth, innerHeight) < 560
 			const world = new World(surface, small)
@@ -260,6 +244,27 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 			})
 			listen("blur", () => { world.ridge.duck(false); world.room.releaseAll(); dirty = Math.max(dirty, 30) })
 
+			const { stopAt, progressAt, momentOf } = path
+			const upright = () => innerWidth / innerHeight < .82
+			const DIVE = 3.2
+			const trip = journey({
+				still: () => still.matches,
+				playing: () => world.ridge.mode === "play",
+				stops: () => CHAPTERS.map((_, i) => stopAt(i, upright())),
+				dive: DIVE,
+				read: () => momentOf(progress(), upright()),
+				write: moment => {
+					const p = progressAt(moment, upright()), i = Math.min(LAST - 1, Math.floor(p))
+					world.dive = clamp((moment - stopAt(LAST, upright())) / DIVE, 0, 1)
+					// Coming home from the desk is a cut between two identical frames, not a flight back.
+					if (p === 0 && world.at > LAST - .1) world.at = 0
+					window.scrollTo(0, tops[i] + (tops[i + 1] - tops[i]) * (p - i))
+					scrollY = window.scrollY
+				},
+			})
+			drive = trip
+			calls.push(() => { drive = null; trip.stop() })
+
 			const terminal = document.querySelector<HTMLElement>(".terminal")
 			const labels = Array.from(document.querySelectorAll<HTMLElement>(".pass"))
 			const cat = document.querySelector<HTMLElement>(".walker")
@@ -281,6 +286,7 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 				}
 				if (document.hidden) return
 				const dt = Math.min(.05, gap)
+				trip.tick(dt)
 				const nextGoal = progress()
 				const nextDark = time.get()
 				if (nextGoal !== prevGoal || nextDark !== prevDark || Math.abs(world.pan.goal - prevPan) > .0005) {
@@ -301,20 +307,12 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 				world.pin(innerWidth, innerHeight)
 
 				const { at } = world
+				const bound = trip.bound()
 				for (let i = 0; i < panels.length; i++) {
 					const p = panels[i]
-					const seen = still.matches ? Number(Math.round(at) === p.at) : smooth(.36, .13, Math.abs(at - p.at)) * (p.at === LAST ? smooth(.9, 1, world.pull) : 1)
-					const op = seen.toFixed(3)
-					if (op !== p._op) { p.el.style.opacity = op; p._op = op }
-					const on = seen > .5
+					// Words come and go as a whole. They leave when we set off and are there when we land.
+					const on = still.matches ? Math.round(at) === p.at : bound === p.at && Math.abs(at - p.at) < .38 && (p.at !== LAST || world.pull > .93)
 					if (on !== p._on) { p.el.toggleAttribute("data-on", on); p._on = on }
-					if (p.slide && !still.matches) {
-						const ty = seen > 0 ? ((p.at - at) * innerHeight * .34).toFixed(1) : ""
-						if (ty !== p._ty) {
-							p.el.style.transform = ty ? `translate3d(0,${ty}px,0)` : ""
-							p._ty = ty
-						}
-					}
 				}
 				const now_ = Math.round(at)
 				if (now_ !== chapter) {
@@ -378,7 +376,6 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 			if (gone) return
 			// Hand scrolling back to the browser before the layout changes to an ordinary page.
 			halt()
-			clearTimeout(resting)
 			calls.splice(0).reverse().forEach(undo => undo())
 			setTraveller(chapter => sections[chapter].scrollIntoView())
 			root.dataset.valley = "flat"
@@ -392,7 +389,6 @@ export default function Stage({ daylight }: { daylight: Daylight }) {
 			gone = true
 			halt()
 			cancelAnimationFrame(frame)
-			clearTimeout(resting)
 			document.body.style.cursor = ""
 			delete root.dataset.dragging
 			root.removeAttribute("data-playing")

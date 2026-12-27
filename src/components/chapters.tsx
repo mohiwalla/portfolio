@@ -18,7 +18,7 @@ function Out({ href, children }: { href: string; children: ReactNode }) {
 function Chapter({ at, id, side, children, pins }: { at: number; id: string; side: string; children?: ReactNode; pins?: ReactNode }) {
 	return (
 		<section id={id} className="chapter" aria-labelledby={id + "-title"}>
-			<div className={"panel " + side} data-chapter={at} data-slide=""><div className="copy">{children}</div></div>
+			<div className={"panel " + side} data-chapter={at}><div className="copy">{children}</div></div>
 			{pins && <div className="pins" data-chapter={at}>{pins}</div>}
 		</section>
 	)
